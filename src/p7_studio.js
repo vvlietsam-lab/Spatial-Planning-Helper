@@ -2,7 +2,7 @@
 const STUDIO_DL=DEADLINES.filter(d=>d[1]==="Studio");
 const STUDIO_PHASES=[
  ["I","Problem identification","Research orientation + preliminary research within your topic.","Research plan · 15% · 7 Oct 17:00"],
- ["II","Research","Assess the contemporary dimensions of your topic (approved plan).","Draft 6 Nov · Research report · 30% · 27 Nov 17:00"],
+ ["II","Research","Assess the contemporary dimensions of your topic (approved plan).","Draft 6 Nov · Research report · 30% · 7 Dec, midnight (extended)"],
  ["III","Design or retrospective","Future track: a (speculative) intervention (plan, policy, design, law…). Or retrospective track: past decisions → today's spatial patterns, with implications for planning.","Project report & product · 30% · 29 Jan 12:00"],
  ["IV","Showcase","Present at the closing symposium to peers and practitioners.","Final presentation · 25% · 20 Jan"]];
 const STUDIO_REQ=[
