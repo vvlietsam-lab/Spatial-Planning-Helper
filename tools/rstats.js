@@ -1,0 +1,4 @@
+const {chromium}=require('playwright');const path=require('path');
+(async()=>{const b=await chromium.launch();const p=await b.newPage();await p.goto('file://'+path.resolve(__dirname,'../index.html'));await p.waitForTimeout(400);
+const o=await p.evaluate((ids)=>{let s='';for(const id of ids){const c=CT.get(id);s+='== '+id+'\n';for(const l of c.lectures){s+='L'+l.n+' '+l.title+'\n';for(const rid of l.readings||[]){const r=c.readings[rid];if(!r){s+='   MISSING '+rid+'\n';continue;}const w=(r.summary||[]).join(' ').split(/\s+/).length;s+=`   ${rid.padEnd(6)} ${(r.slide?'SLIDE':'read').padEnd(5)} ${(r.status||'').padEnd(8)} p${(r.summary||[]).length} w${w} c${(r.concepts||[]).length} f${(r.figures||[]).length} q${(r.quotes||[]).length} ea${(r.exam_angle||[]).length} | ${r.short||''}\n`;}}}return s;},process.argv.slice(2));
+console.log(o);await b.close();})();

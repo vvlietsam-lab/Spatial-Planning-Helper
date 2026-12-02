@@ -14,7 +14,7 @@ for(const vp of [{width:1280,height:900},{width:390,height:844}]){
   for(const id of [...new Set(BPT_LEC.flatMap(l=>l.rd))]) await tv('readings',id);
   for(const l of PSC) await tv('psc-lecture',l.id);
   for(const c of CT.list()){
-   const base=['','-lectures','-quiz','-open','-cards','-exam','-teach','-missing','-menu'].concat(Object.keys(c.views||{}).map(k=>'-'+k));
+   const base=['','-lectures','-lit','-quiz','-open','-cards','-exam','-teach','-missing','-menu'].concat(Object.keys(c.views||{}).map(k=>'-'+k));
    for(const v of base) await tv(c.id+v);
    for(const id of Object.keys(c.readings).filter(k=>c.readings[k].status==='full')) await tv(c.id+'-reading',id);
    for(const n of Object.keys(c.teach||{})){go(c.id+'-teach',n);await w();for(let i=0;i<60;i++){const opt=document.querySelector('#app [data-ctta]:not([disabled])');if(opt){opt.click();await w();}const nx=[...document.querySelectorAll('#app [data-ctts]')].find(x=>x.textContent.trim()==='Next');if(!nx)break;nx.click();await w();check(c.id+' teach '+n+' scene '+i);}}
