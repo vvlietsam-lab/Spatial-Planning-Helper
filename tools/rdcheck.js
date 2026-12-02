@@ -1,0 +1,3 @@
+const {chromium}=require('playwright');const path=require('path');
+(async()=>{const b=await chromium.launch();const p=await b.newPage();await p.goto('file://'+path.resolve(__dirname,'../index.html'));await p.waitForTimeout(400);
+console.log(await p.evaluate(()=>{const c=CT.get('re');return Object.entries(c.readings).filter(([k,r])=>r.status==='full'&&!r.slide).map(([k,r])=>`${k.padEnd(6)} ext:${(r.ext||[]).length} tbl:${(r.tables||[]).length} gr:${(r.charts||[]).length+(r.figures||[]).length} conc:${(r.concepts||[]).length} real:${(r.real||[]).length} q:${CT.bank(c,{r:k,noGen:true}).length} open:${c.open.filter(o=>o.r===k).length}`).join('\n');}));await b.close();})();
