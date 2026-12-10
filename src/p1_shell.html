@@ -733,6 +733,56 @@ body.ct .pbar i.on{background:var(--course)}
 body.ct .note.ok{background:color-mix(in srgb,var(--course) 10%,var(--panel));border-color:color-mix(in srgb,var(--course) 25%,transparent)}
 body.ct .wbwrap{background:linear-gradient(180deg,var(--ctint),var(--panel));border:1px solid color-mix(in srgb,var(--course) 18%,var(--line))}
 body.ct #k1000,body.home-p2 #k1000{display:none!important}
+
+/* ===== December night theme (whole site while isWinter(): darker palette, lights, trees, snow) ===== */
+body.winter{
+  --bg:#0a1120; --panel:#111b2d; --soft:#16223a; --ink:#eef3fa; --ink2:#c9d4e3; --muted:#93a3b8; --line:#1e2b43; --line2:#2a3a56;
+  --accent:#ff5a6e; --accent-soft:#3a1420; --good:#4ade80; --good-soft:#0f2e1c; --warn:#fbbf24; --warn-soft:#33260a; --info:#8db0ff; --info-soft:#15213d;
+  --shadow:0 1px 2px rgba(0,0,0,.45),0 8px 24px rgba(0,0,0,.4); --course2:#fbbf24; --ctint:#0e1d2b; color-scheme:dark;
+  background:radial-gradient(1200px 500px at 70% -10%,#13284a 0%,transparent 70%),radial-gradient(900px 400px at 0% 100%,#0f2a1d 0%,transparent 70%),var(--bg);background-attachment:fixed}
+body.winter.c-re{--course:#2dd4bf;--course2:#fbbf24;--ctint:#0b2228}
+body.winter.c-arm{--course:#c4b5fd;--course2:#f9a8d4;--ctint:#1b1430}
+body.winter.c-bpt{--course:#ff5a6e;--course2:#fbbf24}
+body.winter.c-psc{--course:#4ade80;--course2:#fbbf24}
+body.winter.c-studio{--course:#a5b4fc;--course2:#fdba74}
+body.winter.ct{background:radial-gradient(1000px 460px at 85% -10%,color-mix(in srgb,var(--course) 14%,transparent),transparent 70%),radial-gradient(800px 400px at 5% 105%,rgba(22,163,74,.14),transparent 70%),var(--bg);background-attachment:fixed}
+body.winter .hero em{background-image:linear-gradient(transparent 62%,color-mix(in srgb,var(--course2) 40%,transparent) 0)}
+body.winter.ct .btn.primary{color:#0a1120}
+body.winter.is-home:has(.home.winter){background:linear-gradient(180deg,#0b1a30 0%,var(--bg) 60%)}
+body.winter .side{background:linear-gradient(180deg,#0f1f38 0,var(--bg) 300px)}
+body.winter .topbar{background:color-mix(in srgb,var(--bg) 85%,transparent)}
+body.winter .tabbar{background:color-mix(in srgb,var(--bg) 90%,transparent)}
+body.winter .card,body.winter .sidefoot{border-color:var(--line2)}
+body.winter .sidefoot{background:linear-gradient(160deg,#16223a,#111b2d);position:relative}
+body.winter .sidefoot::before{content:"";position:absolute;top:-7px;left:14px;right:14px;height:10px;background:radial-gradient(circle at 6px 5px,#ef4444 3px,transparent 3.5px) 0 0/48px 10px,radial-gradient(circle at 18px 5px,#facc15 3px,transparent 3.5px) 0 0/48px 10px,radial-gradient(circle at 30px 5px,#22c55e 3px,transparent 3.5px) 0 0/48px 10px,radial-gradient(circle at 42px 5px,#38bdf8 3px,transparent 3.5px) 0 0/48px 10px;animation:xmTw 3s ease-in-out infinite}
+/* string of lights along the top */
+.xmLights{position:fixed;top:0;left:0;right:0;height:26px;pointer-events:none;z-index:45;display:none}
+body.winter .xmLights{display:block}
+.xmLights svg{width:100%;height:26px;display:block}
+.xmLights .w{fill:none;stroke:#1f3a2a;stroke-width:1.5}
+.xmLights .b{animation:xmTw 2.4s ease-in-out infinite;filter:drop-shadow(0 0 4px currentColor)}
+.xmLights .b:nth-of-type(4n+1){fill:#ef4444;color:#ef4444;animation-delay:0s}.xmLights .b:nth-of-type(4n+2){fill:#facc15;color:#facc15;animation-delay:.6s}
+.xmLights .b:nth-of-type(4n+3){fill:#22c55e;color:#22c55e;animation-delay:1.2s}.xmLights .b:nth-of-type(4n){fill:#38bdf8;color:#38bdf8;animation-delay:1.8s}
+@keyframes xmTw{0%,100%{opacity:.45}50%{opacity:1}}
+/* global snow (home has its own) */
+.xmSnow{display:none}
+body.winter:not(.is-home) .xmSnow{display:block}
+/* trees */
+.xmTree{display:none}
+body.winter .xmTree{display:block}
+.xmTree .lt{animation:xmTw 2s ease-in-out infinite}.xmTree .lt:nth-child(3n){animation-delay:.7s}.xmTree .lt:nth-child(3n+1){animation-delay:1.4s}
+.xmTree .star{animation:xmStar 3s ease-in-out infinite;transform-origin:50% 50%;transform-box:fill-box}
+@keyframes xmStar{0%,100%{opacity:.8;transform:scale(1)}50%{opacity:1;transform:scale(1.15)}}
+.side .xmTree{margin:auto auto 22px;width:96px}
+.side .xmTree+.sidefoot{margin-top:0}
+.xmCorner{position:fixed;right:18px;bottom:0;width:120px;z-index:2;pointer-events:none;opacity:.9}
+@media (max-width:1380px){.xmCorner{display:none!important}}
+body.is-home .xmCorner{display:none!important}
+@media (max-width:860px){.side .xmTree{display:none}.xmLights{top:env(safe-area-inset-top,0px)}}
+body.winter .topbar .xmMini{display:inline-block;width:18px;height:22px;margin-left:auto}
+.xmMini{display:none}
+@media (prefers-reduced-motion:reduce){.xmLights .b,.xmTree .lt,.xmTree .star,body.winter .sidefoot::before{animation:none;opacity:1}}
+@media print{.xmLights,.xmSnow,.xmTree{display:none!important}}
 </style>
 
 <aside class="side" id="side"></aside>
