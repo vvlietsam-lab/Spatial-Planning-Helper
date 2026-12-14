@@ -1,10 +1,12 @@
-# CityStage 2 · Real Estate Economics
+# CityStage 3 · Real Estate Economics
 
 A classic-script 3D city for lesson backgrounds and fullscreen study. The engine is course-independent. The real estate pack registers **30 scenes and 119 steps**, preserving the original 14 scenes, all 51 of their step IDs, their labels and their order.
 
 ## Integrating the upgrade
 
-**Load the engine first and the pack second**, before querying the catalogue or starting a lesson. Existing calls keep their signatures. The engine alone provides an ambient city and an empty catalogue. The old one-script demo has a hard-coded list of lesson text, so use the catalogue to populate a new menu.
+**Replace only `citystage.js` and keep your CityStage 2 `scenes-re.js` unchanged.** The upgrade ZIP contains the engine and this guide. Free exploration is opt-in. The existing catalogue, actions and lesson controls remain available.
+
+**Load the engine first and the pack second**, before querying the catalogue or starting a lesson. Existing calls keep their signatures. The engine alone provides an ambient city and an empty catalogue.
 
 ```html
 <div style="position:relative;min-height:70vh">
@@ -46,7 +48,7 @@ Serve the files over HTTP or HTTPS. Give the container nonzero dimensions. Its t
 | `scenes()` | Returns a fresh array of `{id, title, steps:[{id, label}]}` before or after mounting. |
 | `current()` | Returns `{sceneId, stepId, index, quadrant}` for the requested step, including during its transition. Returns `null` without a mounted city. |
 | `onStep(callback)` | Receives `{sceneId, stepId, label}` on completion. Returns an unsubscribe function. The initial mount does not fire it. |
-| `focus(selector)` | Moves only the camera. Leaves the selected step and simulation intact and emits no step event. A subsequent play restores the scene camera. |
+| `focus(selector)` | Moves only the camera. Leaves the selected step and simulation intact and emits no step event. In scripted mode a subsequent play restores the scene camera. |
 | `define(sceneDef)` | Registers a data-only scene and returns its ID. Reusing an ID replaces the definition at its original index. Play it again to see the revision. |
 | `extend({buildingTypes, landmarks, districts})` | Registers reusable definitions by ID, before or after mount. Active geometry is refreshed without a step callback. |
 | `actions` | Named functions returning serialisable action arrays. They perform no rendering themselves. |
@@ -58,13 +60,98 @@ Serve the files over HTTP or HTTPS. Give the container nonzero dimensions. Its t
 | Option | Default | Effect |
 | --- | --- | --- |
 | `mode` | `"background"` | Background uses 35% city opacity, heavier fog and no pointer interception. Fullscreen uses full city opacity and enables canvas pointer events. The independent HUD remains at full opacity in both modes. |
+| `minimap` | `false` | Show a clickable overview in the upper left during roaming. |
+| `districtLabels` | `false` | Project district names onto the overview in a single camera view. |
+| `roamControls` | `true` | Show Walk / Orbit and Reset buttons while roaming. |
 | `caption` | `true` | Set to `false` to suppress the engine's entire fullscreen caption. |
 | `widget` | `true` | The corner widget appears only for a numbered quadrant. Set to `false` to hide it. |
 | `widgetLabels` | `null` | Four short strings in I, II, III, IV order, starting at top right and proceeding counterclockwise. For example, `["Actors","Power","Process","Outcome"]`. Use `null` to restore the original 4Q labels. |
 | `tagScale` | `1` | Adjusts tag and meter text and box height. Range 0.55–2.5. |
 | `blur` | `0.55` | Background CSS blur in pixels, from 0 to 12. Use `false` for no blur or `true` for the default. |
 
+Pass presentation options to `mount`, or merge them later with `setMode` or `roam`. Only `mount` and `setMode` set the presentation mode.
+
 The engine samples `--course`, `--course2`, `--good`, `--warn`, `--ink` and `--bg` from the container at mount. Use CSS colours such as hex or RGB and remount to resample them. Only the city canvas gets the blur filter.
+
+## Exploring a lesson
+
+Start with the mounted city above. Expand the container with your own layout or the browser Fullscreen API, then enter exploration from a button handler. Keep any host controls above the canvases and let pointer events reach the city everywhere else.
+
+```js
+const C = window.CityStage;
+C.hotspots([
+  { id: 'lecture-1', at: 'core#1', title: 'The shopping street',
+    subtitle: 'Space market', icon: 'book', colour: 'course' },
+  { id: 'quiz-1', at: 'bank', title: 'Office valuation',
+    subtitle: 'Practice', icon: 'quiz', colour: '#ffc577' },
+  { id: 'bridge', at: { x: 0, z: 0 }, title: 'Canal crossing', icon: 'pin' }
+]);
+
+const stopPins = C.onHotspot(async ({ id }) => {
+  if (await C.flyTo(id, { duration: 1.4 })) console.log('Arrived', id);
+});
+const stopSelection = C.onSelect(info => {
+  if (!info) return console.log('Selection cleared');
+  console.log(info.label, info.tags, info.occupied);
+});
+
+async function explore() {
+  C.setMode('fullscreen', { caption: false });
+  C.atmosphere({ time: 'evening', snow: 0.8, fog: 0.3 });
+  return C.roam(true, { minimap: true, districtLabels: true });
+}
+
+function resumeLesson() {
+  C.select(null);
+  return C.roam(false);
+}
+
+// Connect explore and resumeLesson to your buttons.
+// When removing the host panel, call stopPins() and stopSelection().
+```
+
+### Navigation and course map API
+
+| Method | Behaviour |
+| --- | --- |
+| `roam(on, options?)` | Returns a Promise resolving to `false` unless mounted in fullscreen mode. Resolves to `true` when accepted. A short flight enters exploration or returns to the current lesson. Repeating the same mode updates options. |
+| `flyTo(selectorOrHotspotId, {duration}?)` | Works with either camera. Accepts a selector, a hotspot ID or world coordinates `{x,z}`. Returns a Promise resolving to `true` upon arrival, or `false` for an unknown destination, cancellation or destruction. Await it to chain flights. A hidden or offscreen flight waits for visibility. |
+| `hotspots(list)` | Replaces all markers. Pass `[]` to remove them. May run before mount. Each item takes a unique string `id`, a selector or `{x,z}` in `at`, and a `title`. Optional fields are `subtitle`, `colour` and `icon`. Icons are `book`, `slides`, `quiz` and the default `pin`. Use a palette key or CSS colour. |
+| `onHotspot(fn)` | Receives `{id}` on clicking a pin or its label in fullscreen. The host chooses how to handle it. Returns an unsubscribe function. |
+| `select(selectorOrNull)` | Selects the first matching lot and returns its information. An unmatched selector returns `null`. Passing `null` explicitly clears the outline and emits `null`. |
+| `onSelect(fn)` | Receives `{lotId, type, district, label, energyLabel, occupied, tags}` or `null` on clearing. Returns an unsubscribe function. Hover previews the outline without firing this handler. |
+| `atmosphere({time, snow, fog})` | Updates only supplied fields. Choose `dusk`, `evening` or `night`. Snow and fog use 0–1, initially 0.46 and 0.43. Setting time overrides the initial 13-second dusk-to-night sequence. May also run before mount. |
+
+`duration` uses seconds. The default is 1.55 for guided flights and about 0.85 for roam transitions. Values above 30 are interpreted as milliseconds, capped at 30 seconds. Reduced motion uses a quick fade, static ambient life and direct user controls. Switching to background ends roaming immediately.
+
+A selected address is a snapshot. `occupied` is the current fraction from 0 to 1. `energyLabel` is A–G or `null`. `tags` contains current annotation strings attached to that lot. The built-in church and station hall have IDs `church` and `central-station` for navigation and selection, with `null` occupancy. Where districts overlap, the most recently registered matching custom district takes precedence over built-in groups. Use `lotId` for a stable key. Refresh with `select(lotId)` after a step if the card should follow changes.
+
+### Controls
+
+| Input | Effect while roaming |
+| --- | --- |
+| Drag or one finger | Orbit, or look around while walking |
+| Shift-drag, right-drag or two-finger drag | Pan, or move along the ground while walking |
+| Wheel or pinch | Zoom, or move forward and back while walking |
+| WASD or arrows | Move relative to the camera |
+| Q / E | Rotate |
+| F or Walk / Orbit | Switch between the orbit camera and an eye height of about 1.7 m |
+| R or Reset | Return to the initial orbit view for this roam session |
+| Click or tap | Select a building, clear on empty space, or activate a marker |
+| Double-tap the city | Fly to the tapped point |
+| Click or tap the mini-map | Fly to that position or a nearby hotspot |
+
+The mini-map is north-up. Its pale wedge shows the camera view projected onto the ground. Dots show hotspots. World coordinates increase east along X and south along Z. The central bridge is at `{x:0,z:0}`. Map clicks navigate directly. Pin clicks in the city emit an event so a course can open a lesson or quiz. Keep hotspot IDs distinct from selectors because navigation checks hotspot IDs first.
+
+Roaming takes control of the camera only. Step changes continue to animate the city and emit `onStep`. Returning to the lesson restores its current framing, including an MPPC comparison. A manual flight via `focus` or `flyTo` in scripted mode uses a single view until the next play. During roaming, `focus` guides the exploration camera. Keyboard movement is suspended when a host form control has focus.
+
+### Rendering and interaction limits
+
+- Street movement checks building footprints, fences, canal bridges and rectangular flood areas. It slides along walls. A flight or a changing flood may place the observer on nearby dry ground. Moving traffic, individual pedestrians and small decorative details have no collision physics.
+- Picking and outlines use building envelopes. Shadows come from one local moon map around the square and canal, with contact decals across the city. Water glints use nearby window occupancy and procedural ripples. Colour grading and the vignette run in existing materials. There is no full-screen post-processing chain.
+- Pins are world-anchored. Labels are drawn at screen resolution, fade with distance and give priority to lesson annotations. District names fade in when zoomed out. Set a district's `label` to prefer a specific name over its ID. Dense groups can hide lower-priority labels. Provide equivalent HTML navigation for keyboard and screen-reader access.
+- `destroy()` clears hotspots, weather settings and subscriptions. Scene definitions and extension registrations remain available.
+
 
 ## Authoring another course
 
@@ -446,6 +533,6 @@ Each table gives the exact step ID, active quadrant, on-screen label and default
 - In `leverage`, equity of 30 and fixed debt of 70 buy an asset worth 100. A change of ±10 gives a gross equity return of ±10/30, or ±33⅓%. To illustrate the requested net returns, both alternative cases use a financing cost of 2.7 and a hypothetical symmetric 16% tax or loss credit on the price change. The upside is (10 × 0.84 − 2.7) / 30 = 19%. The downside is (−10 × 0.84 − 2.7) / 30 = −37%. Both cases start from 100. They are separate scenarios.
 - Number overrides change text and explicitly bound meter values. This engine does not solve a financial or spatial equilibrium model. When changing a lesson's assumptions, update related numbers, labels and meter ratios together.
 - One active mount is supported per window. Scripts need a modern browser with WebGL and permission to import [Three.js r160](https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js). There are no external images, models, fonts, audio, add-ons or build steps. The engine is transparent outside city geometry. It temporarily makes a static container relative and restores positioning on destruction.
-- Rendering pauses for hidden tabs and offscreen canvases, so completion events wait until visibility returns. The target is 60 fps. Pixel ratio is capped at 1.5. Sustained frame times above 25 ms lower resolution and agent counts, remove contact shadows and simplify particles. The paired comparison costs an extra scene pass. Actual speed depends on the device.
+- Rendering pauses for hidden tabs and offscreen canvases, so completion events wait until visibility returns. The target is 60 fps. Pixel ratio is capped at 1.5. Sustained frame times above 25 ms lower resolution and agent counts and simplify particles. The lowest tier disables the moon shadow map and smoke, retaining ground contact decals. The paired comparison costs an extra scene pass. Actual speed depends on the device.
 - Traffic and pedestrians are illustrative. Flood surfaces and plan outlines use rectangular extents. Very long text, tiny containers or large sets of overlapping labels can suppress some tags. Use a single lot or a small focal selection for important annotations. Keep your HTML caption or accessible live region for screen readers.
 

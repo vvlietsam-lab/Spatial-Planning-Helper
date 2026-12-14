@@ -87,13 +87,27 @@
   fsui.querySelector(".fsT").textContent=s.title;fsui.querySelector(".fsL").textContent=st.label;fsui.querySelector(".fsN").textContent=`Step ${cur.step+1} of ${s.steps.length}`;
   fsui.querySelector("select").value=cur.scene;
   fsui.querySelector(".fsDots").innerHTML=s.steps.map((x,i)=>`<button class="${i===cur.step?"on":""}" data-cs="${i}" aria-label="Step ${i+1}: ${x.label.replace(/"/g,"")}"></button>`).join("");}
- async function openFull(scene,step){full=true;stopAuto();document.body.classList.add("city-full");
-  fsui.innerHTML=`<div class="fsTop"><button class="cbtn" id="fsClose">✕ Close</button><select aria-label="Choose a scene">${SCN.map(s=>`<option value="${s.id}">${s.title}</option>`).join("")}</select></div>
+ let roaming=false,hsOff=null,selOff=null;
+ const ATTR=t=>String(t==null?"":t).replace(/[&<>"]/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[m]));
+ function card(html){const el=fsui.querySelector(".fsCard");if(!el)return;el.innerHTML=html?`<button class="cbtn sm" id="fsCardX" aria-label="Close">✕</button>${html}`:"";el.style.display=html?"":"none";}
+ function wireMap(){const c=course();const H=(c&&c.city&&c.city.hotspots)||[];
+  try{CS.hotspots(H.map(h=>({id:h.id,at:h.at,title:h.title,subtitle:h.subtitle||"",icon:h.icon||"book",colour:"course"})));}catch(e){}
+  if(hsOff)hsOff();if(selOff)selOff();
+  hsOff=CS.onHotspot(({id})=>{const h=H.find(x=>x.id===id);if(!h)return;try{CS.flyTo(id,{duration:1.2});}catch(e){}
+   card(`<div class="eyebrow">${ATTR(h.subtitle||"")}</div><div class="fsT">${ATTR(h.title)}</div>${h.text?`<p class="fsL">${ATTR(h.text)}</p>`:""}<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px">${h.go?`<button class="cbtn pri" data-fsgo="${ATTR(h.go[0])}" data-fssub="${ATTR(h.go[1]||"")}">Open on the site</button>`:""}${h.scene&&byId[h.scene]?`<button class="cbtn" data-fsplay="${ATTR(h.scene)}">▶ Play its scene</button>`:""}</div>`);});
+  selOff=CS.onSelect(info=>{if(!info){card("");return;}const nm={office:"Office",apartment:"Apartments",house:"Terraced houses",housing:"Homes",shop:"Shop",new:"New-build",site:"Construction site",bank:"Central bank",council:"City hall"};
+   card(`<div class="eyebrow">${ATTR(info.district||"")}</div><div class="fsT">${ATTR(nm[info.type]||info.type||"Building")}</div><p class="fsL">${info.occupied!=null?`Occupied: ${Math.round(info.occupied*100)}%`:""}${info.energyLabel?` · Energy label ${ATTR(info.energyLabel)}`:""}</p>${(info.tags||[]).length?`<p class="fsL">${info.tags.map(ATTR).join(" · ")}</p>`:""}`);});}
+ async function setRoam(v){if(!full)return;const ok=await CS.roam(v,{minimap:true,districtLabels:true}).catch(()=>false);roaming=v&&ok!==false;document.body.classList.toggle("city-roam",roaming);
+  const b=fsui.querySelector("#fsRoam");if(b){b.setAttribute("aria-pressed",roaming);b.textContent=roaming?"← Back to the lesson":"🧭 Free roam";}if(!roaming){try{CS.select(null);}catch(e){}card("");}}
+ async function openFull(scene,step){const prev=cur&&byId[cur.scene]&&cur.scene!=="idle"?{scene:cur.scene,step:cur.step}:null;full=true;roaming=false;stopAuto();document.body.classList.add("city-full");
+  fsui.innerHTML=`<div class="fsTop"><button class="cbtn" id="fsClose">✕ Close</button><select aria-label="Choose a scene">${SCN.map(s=>`<option value="${s.id}">${s.title}</option>`).join("")}</select><button class="cbtn" id="fsRoam" aria-pressed="false" title="Explore the city yourself: drag, scroll, WASD, F to walk">🧭 Free roam</button></div>
+   <div class="fsCard" style="display:none"></div>
    <div class="fsBot"><div><div class="fsN eyebrow"></div><div class="fsT"></div><div class="fsL"></div></div><div class="fsNav"><button class="cbtn" id="fsPrev" aria-label="Previous step">←</button><div class="fsDots"></div><button class="cbtn pri" id="fsNext" aria-label="Next step">→</button></div></div>`;
-  if(!(await ensure())){closeFull();return;}CS.setMode("fullscreen",{caption:false,widget:true,blur:false});
-  const x=scene?{scene,step:step||0}:(context()||{scene:"market-clearing",step:0});if(x.scene==="tour"){x.scene="market-clearing";x.step=0;}
+  if(!(await ensure())){closeFull();return;}CS.setMode("fullscreen",{caption:false,widget:true,blur:false});wireMap();
+  let x=scene?{scene,step:step||0}:(prev||context()||{scene:"market-clearing",step:0});if(x.scene==="tour"){x={scene:"market-clearing",step:0};}
   play(x.scene,x.step,false);fsSync();try{fsui.querySelector("#fsNext").focus();}catch(e){}}
- function closeFull(){full=false;document.body.classList.remove("city-full");fsui.innerHTML="";
+ function closeFull(){full=false;roaming=false;document.body.classList.remove("city-full","city-roam");fsui.innerHTML="";
+  try{CS.hotspots([]);}catch(e){}if(hsOff){hsOff();hsOff=null;}if(selOff){selOff();selOff=null;}
   if(mounted){if(on){CS.setMode("background",{widget:false,blur:1.2});ctxKey="";sync(true);}else{CS.destroy();mounted=null;}}}
  function step(d){const s=byId[cur.scene];if(!s)return;const n=Math.max(0,Math.min(s.steps.length-1,cur.step+d));if(n===cur.step)return;cur.step=n;CS.play(cur.scene,{step:n});fsSync();}
  /* buttons on worked exercises and shock cards */
@@ -105,11 +119,15 @@
   if(t.id==="cityToggle"){setOn(!on);return;}
   if(t.id==="cityFull"){openFull();return;}
   if(t.id==="fsClose"){closeFull();return;}
+  if(t.id==="fsRoam"){setRoam(!roaming);return;}
+  if(t.id==="fsCardX"){card("");try{CS.select(null);}catch(e){}return;}
+  if(t.dataset.fsgo){const v=t.dataset.fsgo,sb=t.dataset.fssub||null;closeFull();go(v,sb);return;}
+  if(t.dataset.fsplay){card("");setRoam(false).then(()=>{cur={scene:t.dataset.fsplay,step:0};CS.play(cur.scene,{step:0});fsSync();});return;}
   if(t.id==="fsPrev"){step(-1);return;}if(t.id==="fsNext"){step(1);return;}
   if(t.dataset.cs!=null&&full){cur.step=+t.dataset.cs;CS.play(cur.scene,{step:cur.step});fsSync();return;}
   if(t.dataset.cityplay){openFull(t.dataset.cityplay,0);return;}});
  document.addEventListener("change",e=>{if(e.target.closest&&e.target.closest("#cityFS select")){cur={scene:e.target.value,step:0};CS.play(cur.scene,{step:0});fsSync();}});
- document.addEventListener("keydown",e=>{if(!full)return;if(e.key==="Escape"){closeFull();}else if(e.key==="ArrowRight"){step(1);}else if(e.key==="ArrowLeft"){step(-1);}});
+ document.addEventListener("keydown",e=>{if(!full)return;if(e.key==="Escape"){if(roaming)setRoam(false);else closeFull();}else if(roaming){return;}else if(e.key==="ArrowRight"){step(1);}else if(e.key==="ArrowLeft"){step(-1);}});
  try{CS.onStep(x=>{if(!full||!byId[x.sceneId])return;const i=byId[x.sceneId].steps.findIndex(y=>y.id===x.stepId);if(i>=0&&(x.sceneId!==cur.scene||i!==cur.step)){cur={scene:x.sceneId,step:i};fsSync();}});}catch(e){}
  /* hook into the site's render */
  if(typeof render==="function"){const r0=render;render=function(){const out=r0.apply(this,arguments);try{sync(false);}catch(e){}return out;};}

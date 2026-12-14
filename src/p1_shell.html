@@ -803,7 +803,11 @@ body.city-full{overflow:hidden}
 body.city-full #cityFS{display:flex;position:fixed;inset:0;z-index:81;pointer-events:none;flex-direction:column;justify-content:space-between;padding:calc(34px + env(safe-area-inset-top,0px)) 20px calc(20px + env(safe-area-inset-bottom,0px))}
 body.city-full #cityUI,body.city-full .xmCorner,body.city-full #cityFS ~ .xmLights{display:none!important}
 #cityFS>div{pointer-events:auto}
-#cityFS .fsTop{display:flex;justify-content:flex-start;gap:10px;align-items:center;flex-wrap:wrap;max-width:calc(100% - 200px)}
+#cityFS .fsTop{display:flex;justify-content:center;gap:10px;align-items:center;flex-wrap:wrap;margin:0 auto;max-width:calc(100% - 420px);min-width:min(100%,320px)}
+body.city-roam #cityFS .fsBot{display:none}
+#cityFS{position:fixed}#cityFS .fsCard{position:absolute;right:20px;top:50%;transform:translateY(-50%);width:min(320px,calc(100vw - 40px));background:color-mix(in srgb,var(--bg) 86%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border:1px solid var(--line2);border-radius:16px;padding:14px 16px}
+#cityFS .fsCard #fsCardX{position:absolute;right:10px;top:10px;margin:0}
+@media (max-width:860px){#cityFS .fsTop{max-width:100%}#cityFS .fsCard{top:auto;bottom:20px;transform:none;right:20px}}
 #cityFS select{font:inherit;font-size:.88rem;color:var(--ink);background:color-mix(in srgb,var(--panel) 90%,transparent);border:1px solid var(--line2);border-radius:10px;padding:8px 10px;max-width:70vw}
 #cityFS .fsBot{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;background:color-mix(in srgb,var(--bg) 78%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border:1px solid var(--line2);border-radius:16px;padding:14px 16px;max-width:900px;width:100%;margin:0 auto}
 #cityFS .fsT{font-family:var(--serif,inherit);font-size:1.3rem;margin:2px 0}#cityFS .fsL{color:var(--ink2);max-width:60ch}
