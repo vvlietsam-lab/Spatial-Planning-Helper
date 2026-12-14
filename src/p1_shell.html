@@ -783,6 +783,32 @@ body.winter .topbar .xmMini{display:inline-block;width:18px;height:22px;margin-l
 .xmMini{display:none}
 @media (prefers-reduced-motion:reduce){.xmLights .b,.xmTree .lt,.xmTree .star,body.winter .sidefoot::before{animation:none;opacity:1}}
 @media print{.xmLights,.xmSnow,.xmTree{display:none!important}}
+
+/* ===== CityStage layer (3D city behind the page) ===== */
+#cityLayer{position:fixed;top:0;right:0;bottom:0;left:248px;z-index:0;pointer-events:none;display:none}
+body.city-on #cityLayer,body.city-full #cityLayer{display:block}
+body.city-on .main{position:relative;z-index:1}
+body.city-on #app .card{background:color-mix(in srgb,var(--panel) 84%,transparent);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+body.city-full #cityLayer{left:0;z-index:80;pointer-events:auto;background:var(--bg)}
+body.city-full{overflow:hidden}
+#cityUI{position:fixed;right:156px;bottom:16px;z-index:40;display:flex;gap:8px}
+@media (max-width:1380px){#cityUI{right:16px}}
+@media (max-width:860px){#cityLayer{left:0}#cityUI{bottom:calc(72px + env(safe-area-inset-bottom,0px));right:12px}#cityUI #cityToggle{display:none}}
+.cbtn{font:inherit;font-size:.82rem;font-weight:600;color:var(--ink);background:color-mix(in srgb,var(--panel) 88%,transparent);border:1px solid var(--line2);border-radius:999px;padding:7px 13px;cursor:pointer;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);box-shadow:var(--shadow)}
+.cbtn:hover{border-color:var(--course)}.cbtn[aria-pressed="true"]{border-color:var(--course);color:var(--course)}
+.cbtn.pri{background:var(--course);color:var(--bg);border-color:var(--course)}
+.cbtn.sm{font-size:.75rem;padding:4px 10px;box-shadow:none;margin:0 0 8px}
+#cityFS{display:none}
+body.city-full #cityFS{display:flex;position:fixed;inset:0;z-index:81;pointer-events:none;flex-direction:column;justify-content:space-between;padding:calc(34px + env(safe-area-inset-top,0px)) 20px calc(20px + env(safe-area-inset-bottom,0px))}
+body.city-full #cityUI,body.city-full .xmCorner,body.city-full #cityFS ~ .xmLights{display:none!important}
+#cityFS>div{pointer-events:auto}
+#cityFS .fsTop{display:flex;justify-content:flex-start;gap:10px;align-items:center;flex-wrap:wrap;max-width:calc(100% - 200px)}
+#cityFS select{font:inherit;font-size:.88rem;color:var(--ink);background:color-mix(in srgb,var(--panel) 90%,transparent);border:1px solid var(--line2);border-radius:10px;padding:8px 10px;max-width:70vw}
+#cityFS .fsBot{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;background:color-mix(in srgb,var(--bg) 78%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border:1px solid var(--line2);border-radius:16px;padding:14px 16px;max-width:900px;width:100%;margin:0 auto}
+#cityFS .fsT{font-family:var(--serif,inherit);font-size:1.3rem;margin:2px 0}#cityFS .fsL{color:var(--ink2);max-width:60ch}
+#cityFS .fsNav{display:flex;align-items:center;gap:10px}
+#cityFS .fsDots{display:flex;gap:6px}#cityFS .fsDots button{width:10px;height:10px;border-radius:50%;border:0;background:var(--line2);cursor:pointer;padding:0}#cityFS .fsDots button.on{background:var(--course);transform:scale(1.25)}
+@media print{#cityLayer,#cityUI,#cityFS,.cityplay{display:none!important}}
 </style>
 
 <aside class="side" id="side"></aside>
