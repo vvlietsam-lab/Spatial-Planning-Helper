@@ -73,7 +73,7 @@ const SV={
 };
 
 /* ---------- chrome (sidebar, tabbar) ---------- */
-function chrome(c,view){const nav=[["Course",[[c.id,"Overview","home"],[c.id+"-lectures","Lectures","book"],[c.id+"-lit","Literature","book"]]],
+function chrome(c,view){const nav=[["Course",[[c.id,"Overview","home"],[c.id+"-lectures","Lectures","book"],[c.id+"-lit","Literature","book"]].concat(c.sheets?[[c.id+"-sheets","Cheat sheets","book"]]:[])],
    ["Practice",c.practice||[[c.id+"-quiz","Quiz","quiz"],[c.id+"-open","Open questions","pen"],[c.id+"-cards","Flashcards","cards"],[c.id+"-exam","Exam simulation","clock"]]],
    ["Extras",[[c.id+"-teach","Teacher mode","spark"],[c.id+"-missing","Readings to add","src"]].concat(c.extras||[])]];
   const ex=c.exam?`<div class="sidefoot"><div class="lbl">${esc(c.exam.label)} · ${fmt(c.exam.date,{day:"numeric",month:"short"})}</div><div class="row between" style="margin-top:6px"><div><span class="big">${Math.max(0,dleft(c.exam.date))}</span> <span class="mut small">days</span></div></div></div>`:"";
@@ -140,6 +140,13 @@ function rdBody(c,r){return `${(r.summary||[]).map(p=>`<p style="max-width:70ch"
   ${(r.quotes||[]).length?`<h4>Quotes to use</h4>${r.quotes.map(x=>`<blockquote class="flat" style="margin:8px 0">“${esc(x[0])}” <span class="small mut">(${esc(x[1])})</span></blockquote>`).join("")}`:""}`;}
 function extMin(r){const w=(r.ext||[]).reduce((a,x)=>a+x.p.join(" ").split(/\s+/).length,0);return Math.max(1,Math.round(w/220));}
 function extHTML(r){return (r.ext||[]).map((x,i)=>`<section class="extsec" style="margin:16px 0"><h4 style="margin:0 0 6px"><span class="mut" style="font-weight:500">${i+1}.</span> ${esc(x.h)}</h4>${x.p.map(p=>`<p style="max-width:70ch">${p}</p>`).join("")}</section>`).join("");}
+function vSheetsCT(c,sub){const S=c.sheets||[];const cur=S.find(s=>s.id===sub)||S[0];if(!cur)return vOverview(c);const i=S.indexOf(cur),prev=S[i-1],next=S[i+1];
+ return `<div class="fade sheetv"><p class="eyebrow">${esc(c.title)} · exam ${c.exam?fmt(c.exam.date,{weekday:"short",day:"numeric",month:"short"}):""} · copy these out by hand</p><h2 class="serif">Cheat sheets</h2>
+ <p class="lede noprint">${c.sheetsIntro||""}</p>
+ <div class="seg sheettabs noprint" style="flex-wrap:wrap">${S.map(s=>`<button data-go="${c.id}-sheets" data-sub="${s.id}" aria-pressed="${s===cur}">${esc(s.tab||s.id)}</button>`).join("")}</div>
+ <div class="row between noprint" style="margin:12px 0"><b>${esc(cur.title)}</b><button class="btn sm" id="shprint">Print</button></div>
+ <div class="card sheet">${cur.html}</div>
+ <div class="row between noprint" style="margin-top:14px">${prev?`<button class="btn" data-go="${c.id}-sheets" data-sub="${prev.id}">← ${esc(prev.tab||prev.id)}</button>`:"<span></span>"}${next?`<button class="btn primary" data-go="${c.id}-sheets" data-sub="${next.id}">${esc(next.tab||next.id)} →</button>`:""}</div></div>`;}
 function vLit(c){const rs=Object.values(c.readings);const full=rs.filter(r=>r.status==="full"&&!r.slide),miss=rs.filter(r=>r.status!=="full"&&!r.slide&&r.exam!==false);
   return `<div class="fade"><p class="eyebrow">${full.length} readings summarised${miss.length?` · ${miss.length} not uploaded`:""}</p><h2 class="serif">Literature</h2><p class="lede">Every reading, per lecture: the argument in one line, the short summary, and a full section-by-section summary with page numbers.</p>
   ${c.lectures.filter(l=>(l.readings||[]).some(id=>c.readings[id]&&!c.readings[id].slide)).map(l=>`<h3 style="border-left:4px solid ${PAL[(l.n-1+PAL.length)%PAL.length]};padding-left:10px">L${l.n} · ${esc(l.title)}</h3><div class="list">${(l.readings||[]).map(id=>c.readings[id]).filter(r=>r&&!r.slide).map(r=>r.status==="full"?`<div class="item" data-go="${c.id}-reading" data-sub="${r.id}"><div style="min-width:0"><div class="t">${esc(r.title||r.ref)}</div><div class="s">${esc(r.short||"")}${r.ext?` · full summary, ${r.ext.length} sections, ${extMin(r)} min`:""}</div>${r.one?`<div class="small" style="margin-top:4px;max-width:70ch">${esc(r.one)}</div>`:""}</div><span class="mut">→</span></div>`:`<div class="item" style="opacity:.6"><div style="min-width:0"><div class="t">${esc(r.short||r.ref)}</div><div class="s">${r.exam===false?"Not exam material · ":""}Not uploaded yet</div></div></div>`).join("")}</div>`).join("")}</div>`;}
@@ -253,7 +260,7 @@ function vMissing(c){const rs=Object.values(c.readings);const miss=rs.filter(r=>
 function vMenu(c){return `<div class="fade"><h2 class="serif">More</h2><div class="list" style="margin-top:14px"><div class="item" data-go="home">${ic('grid')}<div class="t">All courses</div><span class="mut">→</span></div>${(c._nav||[]).flatMap(g=>g[1]).map(([k,l,i])=>`<div class="item" data-go="${k}">${ic(i)}<div class="t">${l}</div><span class="mut">→</span></div>`).join("")}</div></div>`;}
 
 function render(view,sub){const id=courseOf(view);const c=C[id];cur=id;chrome(c,view);const part=view.slice(id.length+1);
-  const V={"":vOverview,lectures:vLectures,reading:x=>vReading(x,sub),lecture:x=>vLecture(x,sub),quiz:x=>vQuiz(x,sub),open:x=>vOpen(x,sub),cards:vCards,exam:x=>vExam(x,sub),teach:x=>vTeach(x,sub),missing:vMissing,menu:vMenu,lit:vLit};
+  const V={"":vOverview,lectures:vLectures,reading:x=>vReading(x,sub),lecture:x=>vLecture(x,sub),quiz:x=>vQuiz(x,sub),open:x=>vOpen(x,sub),cards:vCards,exam:x=>vExam(x,sub),teach:x=>vTeach(x,sub),missing:vMissing,menu:vMenu,lit:vLit,sheets:x=>vSheetsCT(x,sub)};
   Object.assign(V,c.views||{});let html;try{html=(V[part]||vOverview)(c,sub);}catch(e){console.error(e);html=`<div class="note bad">Something went wrong on this page (${esc(e.message)}). The rest of the site still works.</div>`;}
   $("#app").innerHTML=html;}
 
