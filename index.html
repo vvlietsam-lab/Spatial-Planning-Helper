@@ -790,6 +790,7 @@ body.winter .topbar .xmMini{display:inline-block;width:18px;height:22px;margin-l
 #cityLayer{position:fixed;top:0;right:0;bottom:0;left:248px;z-index:0;pointer-events:none;display:none}
 body.city-on #cityLayer,body.city-full #cityLayer{display:block}
 body.city-on .main{position:relative;z-index:1}
+body:not(.city-full) #cityLayer canvas+canvas{opacity:.22!important}
 body.city-on #app .card{background:color-mix(in srgb,var(--panel) 84%,transparent);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
 body.city-full #cityLayer{left:0;z-index:80;pointer-events:auto;background:var(--bg)}
 body.city-full{overflow:hidden}
@@ -15786,10 +15787,10 @@ bmd21:{ext:[
 /* ===== RE ↔ CityStage mapping: which 3D city scene acts out each lecture, reading and tool page. ===== */
 (function(){const c=CT.get("re");if(!c)return;
  c.city={
-  lec:{1:"market-clearing",2:"rental-sell-off",3:"retail-agglomeration",4:"capital-qe",5:"q4-demand-down",6:"zoning-inelastic",7:"stalled-sites"},
-  read:{l1s:"market-clearing",g07:"q4-demand-up",g14:"market-clearing",l2a:"rental-sell-off",l2s:"stalled-sites",cv26:"rental-sell-off",hr20:"rental-sell-off",l3s:"retail-agglomeration",ki20:"retail-agglomeration",tp22:"retail-agglomeration",l4s:"capital-qe",hw05:"capital-qe",hnz24:"flood-shock",l5s:"q4-demand-down",kj12:"energy-label",be23:"q4-demand-down",l6s:"zoning-inelastic",gg18:"zoning-inelastic",wi16:"capital-qe",mb23:"stalled-sites",klo85:"stalled-sites",bmd21:"stalled-sites"},
-  views:{shocks:"market-clearing",calc:"market-clearing",numbers:"tour",exam:"idle",quiz:"tour",open:"tour",cards:"tour",lit:"tour",lectures:"tour",sheets:"market-clearing"},
-  rules:[[/interest rates? rise/i,"market-clearing"]]};
+  lec:{1:"market-clearing",2:"rental-sell-off",3:"retail-drivers",4:"capital-qe",5:"valuation",6:"zoning-inelastic",7:"stalled-sites"},
+  read:{l1s:"special-good",g07:"kinked-supply",g14:"boom-bust",l2a:"rental-sell-off",l2s:"housing-obstacles",cv26:"rental-sell-off",hr20:"regulated-marketization",l3s:"retail-drivers",ki20:"retail-agglomeration",tp22:"retail-vacancy-owners",l4s:"capital-qe",hw05:"four-asset-markets",hnz24:"flood-shock",l5s:"valuation",kj12:"energy-label",be23:"q4-demand-down",l6s:"zoning-inelastic",gg18:"mppc",wi16:"builders-oversupply",mb23:"vertical-integration",klo85:"stalled-sites",bmd21:"stalled-sites"},
+  views:{shocks:"market-clearing",calc:"valuation",numbers:"tour",exam:"idle",quiz:"tour",open:"tour",cards:"tour",lit:"tour",lectures:"tour",sheets:"market-clearing"},
+  rules:[]};
 })();
 
 /* ===== December decorations: lights along the top, snow, Christmas trees (only while isWinter()) ===== */
@@ -15810,7 +15811,7 @@ bmd21:{ext:[
  try{decorate();}catch(e){}
 })();
 
-/* CityStage · December on the singel · classic script, Three r160 */
+/* CityStage · 2.0 · December on the singel · classic script, Three r160 */
 (function () {
   'use strict';
 
@@ -15831,6 +15832,217 @@ bmd21:{ext:[
   const cross = [-44.5, -30.5, -16.5, 16.5, 30.5, 44.5];
   const quadrant = ['Ambient', 'Space market', 'Asset market', 'Construction', 'Stock adjustment'];
   const roman = ['', 'I', 'II', 'III', 'IV'];
+
+  // Public, serialisable scene vocabulary. These helpers create data and never touch WebGL.
+  const scores = [],
+    catalog = { buildingTypes: new Map(), landmarks: new Map(), districts: new Map() };
+  const vocabulary = {
+    highlight: 'selector colour',
+    tag: 'selector text arrow colour',
+    sign: 'selector text',
+    lights: 'selector value',
+    people: 'zone density',
+    traffic: 'level',
+    crane: 'selector on',
+    build: 'selector newType progress',
+    demolish: 'selector',
+    convert: 'selector newType',
+    fence: 'selector label',
+    flows: 'from to kind rate',
+    water: 'zone level',
+    label: 'selector grade',
+    boundary: 'zone label',
+    meter: 'position value label colour',
+    ghost: 'selector',
+    crowd: 'zone kind',
+    banner: 'selector text',
+    scaffold: 'selector',
+    grey: 'selector value',
+    queue: 'selector',
+    trace: 'value',
+    delay: 'selector value',
+    stage: 'selector height',
+  };
+  const actions = Object.freeze(
+    Object.fromEntries(Object.keys(vocabulary).map((name) => [name, (...args) => [name, ...args]]))
+  );
+  const builtins = {
+    office: { floors: 6, colour: '#597382' },
+    terrace: { floors: 2, colour: '#905342', roof: 'gable' },
+    apartment: { floors: 4, colour: '#bb8565' },
+    shop: { floors: 3, colour: '#794538', roof: 'gable' },
+    new: { floors: 5, colour: '#b2a491' },
+    site: { floors: 4, colour: '#ad9479' },
+    bank: { floors: 8, colour: '#aea692', roof: 'civic' },
+    housing: { floors: 3, colour: '#a66450', roof: 'gable' },
+  };
+  function readOptions(o) {
+    return {
+      caption: o.caption !== false,
+      widget: o.widget !== false,
+      tagScale: clamp(Number(o.tagScale) || 1, 0.55, 2.5),
+      widgetLabels:
+        Array.isArray(o.widgetLabels) && o.widgetLabels.length === 4 ? o.widgetLabels.map(String) : null,
+      blur: o.blur === true || o.blur === undefined ? 0.55 : clamp(Number(o.blur) || 0, 0, 12),
+    };
+  }
+  function actionData(a) {
+    const op = Array.isArray(a) ? a[0] : (a?.type ?? a?.action);
+    if (!Object.hasOwn(vocabulary, op)) throw TypeError('Unknown CityStage action: ' + op);
+    if (Array.isArray(a)) return a;
+    if (Array.isArray(a.args)) return [op, ...a.args];
+    return [op, ...vocabulary[op].split(' ').map((k) => a[k] ?? (k === 'colour' ? a.color : undefined))];
+  }
+  function define(def) {
+    if (!def?.id || !def.title || !Array.isArray(def.steps) || !def.steps.length)
+      throw TypeError('Expected a scene id, title and steps');
+    const copy = JSON.parse(JSON.stringify(def)),
+      seen = new Set();
+    for (const step of copy.steps) {
+      if (!step.id || seen.has(step.id) || !step.label)
+        throw TypeError('Each step needs a unique id and a label');
+      seen.add(step.id);
+      step.quadrant ??= null;
+      if (![null, 1, 2, 3, 4].includes(step.quadrant)) throw RangeError('quadrant must be 1–4 or null');
+      step.actions = (step.actions || []).map(actionData);
+      step.camera = { focus: 'centre', zoom: 1, angle: 22, ...step.camera };
+      step.numbers ??= {};
+    }
+    const i = scores.findIndex((item) => item.id === copy.id);
+    if (i < 0) scores.push(copy);
+    else scores[i] = copy;
+    return copy.id;
+  }
+  function extend(options = {}) {
+    for (const [key, map] of Object.entries(catalog)) {
+      const group = options[key] ?? {};
+      const entries = Array.isArray(group) ? group.map((o) => [o.id, o]) : Object.entries(group);
+      for (const [name, value] of entries) {
+        if (!name || !value) throw TypeError('Missing ' + key + ' definition');
+        map.set(name, JSON.parse(JSON.stringify(value)));
+      }
+    }
+    if (live) {
+      indexCity(live);
+      transition(live, live.lesson, live.index, live.numbers, true);
+    }
+  }
+  // An empty engine can mount before any pack. Its neutral view is not a registered lesson.
+  const ambient = () =>
+    scores.find((d) => d.id === 'idle') || {
+      id: 'idle',
+      title: 'CityStage',
+      steps: [
+        {
+          id: 'evening',
+          label: 'Evening',
+          quadrant: null,
+          camera: { focus: 'centre', zoom: 1, angle: 22 },
+          actions: [],
+          numbers: {},
+        },
+      ],
+    };
+  function indexCity(s) {
+    const g = s.groups;
+    g.centre = s.lots.filter((l) => l.i >= 5 && l.i <= 10 && l.j >= 3 && l.j <= 6);
+    g.canal = s.lots.filter((l) => l.j === 5 || l.j === 6);
+    g.shopping = g.shops;
+    g.newbuild = g.plots;
+    g.edge = s.lots.filter((l) => l.i === 0 || l.i === 15 || l.j === 0 || l.j === 11);
+    g.station = s.lots.filter((l) => l.i <= 2 && (l.j === 7 || l.j === 9));
+    g.polder = s.lots.filter((l) => l.j === 0);
+    g.all = s.lots;
+    s.byId = new Map(s.lots.map((l) => [l.id, l]));
+    s.special = new Map();
+    for (const [id, d] of catalog.landmarks) {
+      const l = s.byId.get(d.lot ?? d.lotId ?? 'lot:' + d.i + ':' + d.j);
+      if (!l) throw RangeError('Unknown landmark lot: ' + id);
+      s.byId.set(id, l);
+      s.special.set(l.n, d);
+    }
+  }
+  function select(s, view, sel, area = [], depth = 0) {
+    if (depth > 12) throw RangeError('Cyclic district reference');
+    const recur = (q) => select(s, view, q, area, depth + 1);
+    if (Array.isArray(sel)) return [...new Set(sel.flatMap(recur))];
+    if (typeof sel !== 'string') return [];
+    if (s.byId.has(sel)) return [s.byId.get(sel)];
+    if (sel.startsWith('focal:')) return area.slice(0, Math.max(0, Number(sel.slice(6))));
+    if (sel.startsWith('district:')) return recur(sel.slice(9));
+    if (sel.startsWith('label:') || /^[A-G]$/.test(sel)) {
+      const g = 'ABCDEFG'.indexOf(sel.slice(-1).toUpperCase());
+      return s.lots.filter(
+        (l) => view.lots[l.n].grade === g && (view.lots[l.n].label || view.lots[l.n].kind === 'office')
+      );
+    }
+    if (sel === 'new-build') sel = 'type:new';
+    if (sel === 'housing') return recur(['type:terrace', 'type:apartment', 'type:housing', 'type:new']);
+    if (sel.startsWith('type:')) return s.lots.filter((l) => view.lots[l.n].kind === sel.slice(5));
+    if (catalog.districts.has(sel)) {
+      const d = catalog.districts.get(sel);
+      if (d.bounds) {
+        const [x, z, X, Z] = d.bounds;
+        return s.lots.filter((l) => l.i >= x && l.i <= X && l.j >= z && l.j <= Z);
+      }
+      return recur(d.lots ?? d.selector ?? d);
+    }
+    if (s.groups[sel]) return s.groups[sel];
+    const match = sel.match(/^(.+)#(\d+)$/);
+    if (match) return recur(match[1]).slice(+match[2], +match[2] + 1);
+    return recur('type:' + sel);
+  }
+  function region(lots) {
+    if (!lots.length) throw RangeError('Selector matched no CityStage lots');
+    const xs = lots.map((l) => l.x),
+      zs = lots.map((l) => l.z);
+    const x = Math.min(...xs),
+      X = Math.max(...xs),
+      z = Math.min(...zs),
+      Z = Math.max(...zs);
+    return { x: (x + X) / 2, z: (z + Z) / 2, w: X - x + 4.3, d: Z - z + 5, roof: 0 };
+  }
+  const landmarksView = {
+    centre: [0, 4.7, -5, 50],
+    canal: [0, 3, -2, 42],
+    shopping: [0, 2, -6.5, 36],
+    offices: [17, 4, -21, 38],
+    newbuild: [-26, 3, -16, 35],
+    station: [-39, 2.3, 21, 30],
+    polder: [-15, 2, -48, 42],
+    edge: [-18, 3, -38, 42],
+  };
+  function cameraFor(s, v, c, area, anchors = []) {
+    const r = region(area);
+    const [x, y, z, span] = landmarksView[c.focus] ?? [
+      r.x,
+      area.length === 1 ? Math.max(2, area[0].h * 0.5) : 3,
+      r.z,
+      clamp(Math.max(r.w, r.d) * 1.31, 20, 78),
+    ];
+    const yaw = ((Number.isFinite(c.angle) ? c.angle : 22) * PI) / 180;
+    const f = [x, y, z, span / clamp(c.zoom || 1, 0.35, 3), yaw];
+    // Retain a fixed-size envelope for interpolation through any scene change.
+    const list = anchors.length ? anchors : area.length === 1 ? area : [r];
+    const pts = list.map((l) => {
+      const a = v.lots[l.n],
+        h = a ? Math.max(a.base * l.h, a.alt) : l.roof || 0;
+      return [l.x - x, h + 1.3 - y + (l.lift || 0), l.z - z];
+    });
+    for (const [dx, dy, dz] of [
+      [1, 0, 0],
+      [-1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+      [0, 0, -1],
+      [1, 0.2, 1],
+      [-1, 0.2, 1],
+    ]) {
+      const dot = (p) => dx * p[0] + dy * p[1] + dz * p[2];
+      f.push(...pts.reduce((a, b) => (dot(a) > dot(b) ? a : b)));
+    }
+    return f;
+  }
 
   // 1. Core. All GPU objects, observers and timers belong to one mount.
   function randomStream(seed) {
@@ -15859,7 +16071,7 @@ bmd21:{ext:[
     return defaults;
   }
 
-  function createCore(el, gl, mode) {
+  function createCore(el, gl, mode, options) {
     const renderer = new T.WebGLRenderer({ canvas: gl.canvas, context: gl, alpha: true, antialias: true });
     renderer.setClearColor(0, 0);
     renderer.shadowMap.enabled = false; // Soft contact decals replace shadow maps.
@@ -15873,13 +16085,16 @@ bmd21:{ext:[
       scene,
       camera,
       media,
+      options,
+      cursor: [0, 0],
+      parallax: [0, 0],
       hud,
       ctx: hud.getContext('2d'),
       p: palette(el),
       mode,
       reduced: media.matches,
       lots: [],
-      groups: {},
+      groups: Object.create(null),
       batches: [],
       resources: new Set(),
       cleanups: [],
@@ -15909,13 +16124,16 @@ bmd21:{ext:[
     gl.canvas.className = 'citystage-city';
     hud.className = 'citystage-indicators';
     scene.fog = new T.FogExp2(new T.Color('#324667').lerp(color(s.p.bg), 0.23), 0.015);
-    scene.add(new T.HemisphereLight(0xd3e0ff, 0x675675, 0.79));
+    s.sky = new T.HemisphereLight(0xd3e0ff, 0x675675, 0.79);
+    scene.add(s.sky);
     const moon = new T.DirectionalLight(0xaecfff, 1.13);
     moon.position.set(-25, 40, 16);
     scene.add(moon);
     const amber = new T.DirectionalLight(0xffac73, 0.41);
     amber.position.set(17, 7, -24);
     scene.add(amber);
+    s.sun = amber;
+    s.moon = moon;
     return s;
   }
 
@@ -15940,47 +16158,100 @@ bmd21:{ext:[
     const full = mode === 'fullscreen';
     const canvas = s.renderer.domElement;
     canvas.style.pointerEvents = full ? 'auto' : 'none';
-    canvas.style.filter = full ? 'none' : 'contrast(.88) saturate(.88) blur(.55px)';
-    for (const c of [s.hud, canvas]) {
-      c.style.transition = 'opacity ' + (s.reduced ? '120ms' : '420ms') + ' ease';
-      c.style.opacity = full ? '1' : '.35';
-    }
+    const blur = s.options.blur;
+    canvas.style.filter = full ? 'none' : 'contrast(.9) saturate(.9)' + (blur ? ' blur(' + blur + 'px)' : '');
+    canvas.style.transition = 'opacity ' + (s.reduced ? '120ms' : '420ms') + ' ease';
+    canvas.style.opacity = full ? '1' : '.35';
+    s.hud.style.opacity = '1';
     s.dirty = true;
     wake(s);
   }
 
-  function frameCamera(s) {
-    const f = s.view.focus,
-      a = s.camera.aspect,
-      full = s.viewMix;
+  function frameCamera(s, lens = null) {
+    const f = lens?.focus ?? s.view.focus;
+    const width = lens?.width ?? s.width,
+      a = width / s.height,
+      full = lens ? 1 : s.viewMix;
+    const camera = lens?.camera ?? s.camera;
     const drift = s.reduced ? 0 : 0.095 * sin(s.time * 0.074);
-    const yaw = f[4] + drift,
-      pitch = ((35 + (s.reduced ? 0 : 1.4 * sin(s.time * 0.12))) * PI) / 180;
+    for (let i = 0; i < 2; i++)
+      s.parallax[i] = s.reduced ? 0 : mix(s.parallax[i], s.cursor[i] * (1 - full), 0.045);
+    const yaw = f[4] + drift + 0.061 * s.parallax[0],
+      pitch = ((35 + (s.reduced ? 0 : 1.4 * sin(s.time * 0.12) + 2 * s.parallax[1])) * PI) / 180;
     const offset = (1 - full) * (a > 1.08 ? 0.145 : 0);
     const base = f[3] * (1.11 - full * 0.11) * Math.max(1, Math.min(1.8, 0.89 / a));
-    // Solve the horizontal perspective constraint using both outer anchors.
-    // The envelope itself is interpolated, so a new cue never snaps the lens.
+    // Fit the anchor envelope at the current aspect and yaw, including portrait screens.
     let distance = base;
-    for (const side of [-1, 1]) {
-      const dx = f[side < 0 ? 5 : 6],
-        dz = f[side < 0 ? 7 : 8];
-      const across = dx * cos(yaw) - dz * sin(yaw);
-      const depth = (dx * sin(yaw) + dz * cos(yaw)) * cos(pitch) + 2.8;
-      const available = 0.85 - 2 * offset * Math.sign(across);
-      distance = Math.max(distance, depth + Math.abs(across) / (0.38386 * a * available));
+    for (let i = 5; i < f.length; i += 3) {
+      const dx = f[i],
+        dy = f[i + 1],
+        dz = f[i + 2],
+        across = dx * cos(yaw) - dz * sin(yaw);
+      const horizontal = dx * sin(yaw) + dz * cos(yaw);
+      const depth = horizontal * cos(pitch) + dy * sin(pitch);
+      const vertical = dy * cos(pitch) - horizontal * sin(pitch);
+      distance = Math.max(
+        distance,
+        depth + Math.abs(across) / (0.38386 * a * (0.86 - 2 * offset * Math.sign(across))),
+        depth + Math.abs(vertical) / 0.274
+      );
     }
-    s.camera.position.set(
+    distance = Math.min(distance, 184);
+    camera.position.set(
       f[0] + sin(yaw) * cos(pitch) * distance,
       f[1] + sin(pitch) * distance,
       f[2] + cos(yaw) * cos(pitch) * distance
     );
-    s.camera.lookAt(f[0], f[1], f[2]);
+    camera.lookAt(f[0], f[1], f[2]);
     // Allow room for lesson copy on wide screens without moving the orbit centre.
-    s.camera.setViewOffset(s.width, s.height, -s.width * offset, 0, s.width, s.height);
-    s.camera.updateMatrixWorld();
+    camera.setViewOffset(width, s.height, -width * offset, 0, width, s.height);
+    camera.updateMatrixWorld();
     s.scene.fog.density = (0.76 - full * 0.37) / distance;
   }
 
+  // Optional paired lenses share the city and its simulation, including its
+  // instanced buffers. Scissoring avoids allocating any extra render targets.
+  function renderCity(s) {
+    const r = s.renderer;
+    if (!s.pair) {
+      r.render(s.scene, s.camera);
+      return;
+    }
+    r.setScissorTest(true);
+    for (const [i, lens] of s.pair.entries()) {
+      const half = Math.floor(s.width / 2);
+      lens.left = i * half;
+      lens.width = i ? s.width - half : half;
+      frameCamera(s, lens);
+      r.setViewport(lens.left, 0, lens.width, s.height);
+      r.setScissor(lens.left, 0, lens.width, s.height);
+      r.render(s.scene, lens.camera);
+    }
+    r.setScissorTest(false);
+    r.setViewport(0, 0, s.width, s.height);
+  }
+  function whichLens(s, lot) {
+    if (!s.pair) return null;
+    const distance = (lens) => Math.hypot(lot.x - lens.focus[0], lot.z - lens.focus[2]);
+    return distance(s.pair[0]) < distance(s.pair[1]) ? s.pair[0] : s.pair[1];
+  }
+  function comparison(s, v, c, anchors) {
+    if (!Array.isArray(c.compare) || c.compare.length !== 2) return null;
+    const lenses = c.compare.map((cfg) => {
+      const area = select(s, v, cfg.focus);
+      return { camera: s.camera.clone(), area, focus: cameraFor(s, v, cfg, area), title: cfg.title, cfg };
+    });
+    const pair = { pair: lenses };
+    for (const lens of lenses)
+      lens.focus = cameraFor(
+        s,
+        v,
+        lens.cfg,
+        lens.area,
+        anchors.filter((pt) => whichLens(pair, pt) === lens)
+      );
+    return lenses;
+  }
   function wake(s) {
     if (s === live && !s.frame && !document.hidden && s.visible && !s.lost && s.width && s.height)
       s.frame = requestAnimationFrame((now) => tick(s, now));
@@ -16010,7 +16281,7 @@ bmd21:{ext:[
     frameCamera(s);
     animateCity(s);
     for (const b of s.batches) b.flush();
-    s.renderer.render(s.scene, s.camera);
+    renderCity(s);
     drawHUD(s);
     s.dirty = false;
     if (finished) {
@@ -16023,7 +16294,7 @@ bmd21:{ext:[
         }
       }
     }
-    if (!s.reduced || s.motion) wake(s);
+    if (!s.reduced || s.motion || s.flight) wake(s);
     else s.last = 0;
   }
 
@@ -16037,7 +16308,14 @@ bmd21:{ext:[
     listen(s.media, 'change', () => {
       s.reduced = s.media.matches;
       if (s.motion) s.motion.elapsed = 3;
+      if (s.flight) s.flight.elapsed = 3;
       setPresentation(s, s.mode);
+    });
+    listen(window, 'pointermove', (e) => {
+      if (s.reduced || s.mode !== 'background' || !s.visible || e.pointerType === 'touch') return;
+      const rect = s.el.getBoundingClientRect();
+      s.cursor[0] = clamp(((e.clientX - rect.left) / rect.width) * 2 - 1, -1, 1);
+      s.cursor[1] = clamp(((e.clientY - rect.top) / rect.height) * 2 - 1, -1, 1);
     });
     const canvas = s.renderer.domElement;
     listen(canvas, 'webglcontextlost', (e) => {
@@ -16068,7 +16346,7 @@ bmd21:{ext:[
   // 2. Seeded city. Meshes share primitive geometry and material by layer.
   // Immutable layers are uploaded once. Variable lots retain their matrix slots.
   function batch(s, geometry, material, capacity, dynamic = false) {
-    const mesh = new T.InstancedMesh(geometry, material, capacity);
+    let mesh = new T.InstancedMesh(geometry, material, capacity);
     mesh.frustumCulled = false;
     mesh.count = 0;
     if (dynamic) mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
@@ -16084,7 +16362,27 @@ bmd21:{ext:[
       mesh,
       put(x, y, z, w, h, d, c, ry = 0, rz = 0, rx = 0) {
         const id = mesh.count++;
-        if (id >= capacity) throw Error('CityStage instance limit ' + capacity);
+        if (id >= capacity) {
+          // A pack can address an entire district. Grow only the full batch.
+          const prev = mesh;
+          capacity *= 2;
+          mesh = b.mesh = new T.InstancedMesh(geometry, material, capacity);
+          mesh.instanceMatrix.array.set(prev.instanceMatrix.array);
+          if (prev.instanceColor) {
+            mesh.setColorAt(0, tint);
+            mesh.instanceColor.array.set(prev.instanceColor.array);
+            colorDirty = true;
+          }
+          if (dynamic) mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+          mesh.count = id + 1;
+          mesh.frustumCulled = prev.frustumCulled;
+          mesh.boundingSphere = prev.boundingSphere;
+          s.scene.remove(prev);
+          prev.dispose();
+          s.resources.delete(prev);
+          s.scene.add(mesh);
+          s.resources.add(mesh);
+        }
         temp.position.set(x, y, z);
         temp.scale.set(w, h, d);
         temp.rotation.set(rx, ry, rz, 'YXZ');
@@ -16183,7 +16481,7 @@ bmd21:{ext:[
     }
     s.detail = batch(s, box, matte, 4500, true);
     s.signals = batch(s, box, light, 1400, true);
-    s.mobile = batch(s, box, matte, 1200, true);
+    s.mobile = batch(s, box, matte, 2100, true);
     s.bulbs = batch(s, box, light, 650, true);
     s.coins = batch(s, new T.CylinderGeometry(0.5, 0.5, 1, 10), light, 90, true);
     s.sparks = batch(s, quad, glow, 100, true);
@@ -16196,6 +16494,8 @@ bmd21:{ext:[
     landmarks(s);
     furnishings(s);
     systems(s);
+    winter(s);
+    indexCity(s);
   }
 
   function landscape(s) {
@@ -16318,6 +16618,7 @@ bmd21:{ext:[
       kind,
       bank,
       parts: [],
+      halos: [],
       n: s.lots.length,
       h: floors * 1.21,
       floors,
@@ -16351,19 +16652,14 @@ bmd21:{ext:[
       add(i % 2 ? 'sell' : 'keep');
     }
     if (j >= 6 && j <= 7 && i >= 12) add(i <= 13 ? 'known' : 'surprise');
-    const base = site ? 'build' : 'base';
+    const base = 'base';
+    lot.id = 'lot:' + i + ':' + j;
     s.contact.put(x, 0.042, z, 6.6, 6.7, 1, 0x0c1123, 0, 0, -PI / 2);
     if (site) {
       s.fixed.put(x, 0.063, z, 4.14, 0.11, 4.47, 0x85745f);
       lot.h = (4 + (i % 3)) * 1.21;
     }
     model(s, lot, base, site ? 'new' : kind, lot.h);
-    if (s.groups.convert?.includes(lot) || s.groups.fringe?.includes(lot))
-      model(s, lot, 'reuse', 'apartment', lot.h);
-    if (s.groups.convert?.includes(lot)) {
-      model(s, lot, 'build', 'new', lot.h + 1.6);
-      model(s, lot, 'efficient', 'office', lot.h + 1.6);
-    }
   }
 
   const brick = [0x994e3b, 0x9b624b, 0x6a4846, 0x80504a, 0x805f55, 0xad8065, 0x604448, 0x724637];
@@ -16392,6 +16688,8 @@ bmd21:{ext:[
       const id = b.put(x + dx, y, z + dz, side ? sz : sx, sy, sz, tint, side ? PI / 2 : 0, angle);
       const m = b.mesh.instanceMatrix.array,
         k = 16 * id;
+      if (threshold >= 0 && !side && Math.abs(dx) < 1.9 && id % 3 === 0)
+        lot.halos.push({ dx, y, dz, threshold });
       lot.parts.push({ b, id, key, y, sy: m[k + 5], xy: m[k + 1], base: color(tint), threshold });
     }
     const solid = (...args) => piece(s.walls, ...args);
@@ -16418,7 +16716,11 @@ bmd21:{ext:[
           ch = door ? 1.03 : office ? 0.68 : 0.71;
         const lamp = windows[Math.floor(r() * windows.length)];
         pane(a, door ? 0.56 : y, d / 2 + 0.022, cw, ch, 0.048, lamp, door ? 0.92 : r());
-        if (!office) solid(a, y - 0.4, d / 2 + 0.05, 0.63, 0.057, 0.12, 0xb6a99b);
+        if (!office) {
+          solid(a, door ? 0.56 : y, d / 2 + 0.009, cw + 0.115, ch + 0.12, 0.014, 0xf6f1dc);
+          solid(a, y - 0.4, d / 2 + 0.05, 0.66, 0.07, 0.15, 0xdbe5ec);
+          if (!door) solid(a, y + 0.13, d / 2 + 0.037, cw, 0.04, 0.021, 0xe2decc);
+        }
         if (office || !gable || lot.i % 4 === 3 || lot.i % 4 === 0) {
           pane(w / 2 + 0.024, y, a, 0.05, 0.64, cw * 0.97, lamp, r());
         }
@@ -16431,7 +16733,7 @@ bmd21:{ext:[
       // Two narrow Dutch houses share a lot, with alternating bell/stepped gables.
       for (const k of [-1, 1]) {
         const cx = (k * w) / 4,
-          stepped = r() < 0.44,
+          style = Math.floor(r() * 3),
           tiles = r() < 0.5 ? 0x644a4a : 0x414753;
         for (const sign of [-1, 1]) {
           solid(cx + sign * 0.53, H + 0.56, 0, 1.65, 0.18, 4.38, tiles, -sign * 0.82);
@@ -16446,12 +16748,21 @@ bmd21:{ext:[
             -sign * 0.82
           );
         }
-        for (let a = 0; a < 4; a++) {
-          const width = (stepped ? 1.91 : 1.55) - 0.43 * a;
-          solid(cx, H + 0.146 + a * 0.28, stepped ? 2.146 : 2.081, width, 0.302, stepped ? 0.16 : 0.11, wall);
-          if (stepped) solid(cx, H + 0.29 + a * 0.28, 2.17, width + 0.09, 0.07, 0.22, 0xc8c3b9);
-        }
-        pane(cx, H + 0.44, stepped ? 2.246 : 2.16, 0.34, 0.45, 0.04, 0xffc584, r());
+        // Snow-capped step, neck and bell gables. Bell shoulders curve inward.
+        const widths =
+          style === 0
+            ? [2, 1.52, 1.1, 0.68]
+            : style === 1
+              ? [2, 1.56, 1.04, 0.93, 0.93]
+              : [2, 1.93, 1.68, 1.39, 1.16, 0.99, 0.9, 0.82, 0.65, 0.29];
+        const dy = 1.49 / widths.length;
+        widths.forEach((width, j) => {
+          solid(cx, H + (j + 0.5) * dy, 2.156, width, dy + 0.012, 0.14, wall);
+          if (!style || j === widths.length - 1 || (style === 1 && j === 1))
+            solid(cx, H + (j + 1) * dy, 2.19, width + 0.09, 0.071, 0.21, 0xe8e5de);
+        });
+        if (style === 1) solid(cx, H + 1.57, 2.17, 1.15, 0.14, 0.27, 0xd5dfe6);
+        pane(cx, H + 0.57, 2.24, 0.37, 0.52, 0.04, 0xffc584, r());
         solid(cx + 0.54, H + 0.99, -1.12, 0.29, 1.13, 0.37, 0x775451);
         solid(cx + 0.54, H + 1.59, -1.12, 0.38, 0.1, 0.43, 0xbcc3ca);
       }
@@ -16534,7 +16845,22 @@ bmd21:{ext:[
     b(-36, 4, 21, 11.43, 0.31, 4.73, 0x9caab5);
     for (let n = 0; n < 12; n++) l(-40.97 + n * 0.9, 2, 23.12, 0.69, 2.79, 0.065, 0xe6a765);
     b(-36, 3.3, 23.3, 5.02, 0.92, 0.35, 0x26456f);
-    b(-43, 3.5, 21, 6, 0.22, 21, 0x8597a8);
+    for (let j = -7; j <= 7; j++) {
+      const a = j * 0.161;
+      b(
+        -43 + 3.03 * sin(a),
+        3.12 + 1.89 * cos(a),
+        21,
+        0.51,
+        0.099,
+        21,
+        j % 2 ? 0x667f96 : 0xb1c8d4,
+        0,
+        -0.7 * a
+      );
+      for (const z of [10.5, 15.75, 21, 26.25, 31.5])
+        b(-43 + 3.03 * sin(a), 3.22 + 1.89 * cos(a), z, 0.53, 0.14, 0.1, 0x324359, 0, -0.7 * a);
+    }
     for (let j = 12; j <= 30; j += 3) {
       b(-41.94, 1.7, j, 0.13, 3.5, 0.15, 0x33475e);
       l(-42.45, 3.32, j, 1, 0.13, 1.34, 0xffda97);
@@ -16632,17 +16958,6 @@ bmd21:{ext:[
       speed: 2.55 + r() * 1.68,
       paint: [0xc3b9ab, 0x394252, 0x465977, 0x9c4844, 0x273440, 0x566868, 0xba8846][i % 7],
     }));
-    const waterGeo = new T.BoxGeometry(18.9, 1, 14.4);
-    const waterMat = new T.MeshBasicMaterial({
-      color: 0x459cd6,
-      transparent: true,
-      opacity: 0.6,
-      depthWrite: false,
-    });
-    s.water = new T.Mesh(waterGeo, waterMat);
-    s.scene.add(s.water);
-    s.resources.add(waterGeo);
-    s.resources.add(waterMat);
     const flakes = new Float32Array(1500 * 3);
     for (let i = 0; i < flakes.length; i += 3) {
       flakes[i] = r() * 92 - 46;
@@ -16671,16 +16986,7 @@ bmd21:{ext:[
 
   function updateLot(s, lot, v) {
     const old = lot.previous;
-    if (
-      old &&
-      old.base === v.base &&
-      old.efficient === v.efficient &&
-      old.build === v.build &&
-      old.reuse === v.reuse &&
-      old.occ === v.occ &&
-      old.gray === v.gray
-    )
-      return;
+    if (old && old.base === v.base && old.occ === v.occ && old.gray === v.gray) return;
     for (const part of lot.parts) {
       const { b, id, key, y, base, threshold } = part,
         scale = v[key];
@@ -16709,20 +17015,36 @@ bmd21:{ext:[
     const b = s.detail.put,
       l = s.signals.put,
       V = s.view;
+    if (s.dirty) {
+      s.variants.reset();
+      s.variantGlass.reset();
+      s.windowGlow.reset();
+    }
     s.detail.reset();
     s.signals.reset();
     for (const lot of s.lots) {
       const v = V.lots[lot.n],
         { x, z, h } = lot;
-      if (s.dirty) updateLot(s, lot, v);
-      const H = (lot.roof = Math.max(
-        h * v.base,
-        h * v.reuse,
-        (h + (lot.kind === 'office' ? 1.6 : 0)) * Math.max(v.build, v.efficient)
-      ));
-      const band = v.warm + v.cool + v.accent;
+      if (s.dirty) {
+        updateLot(s, lot, v);
+        if (v.base > 0.4 && v.occ > 0.01)
+          for (const part of lot.halos)
+            if (part.threshold < v.occ)
+              s.windowGlow.put(
+                lot.x + part.dx,
+                part.y * v.base,
+                lot.z + part.dz + 0.063,
+                1.63,
+                0.98,
+                1,
+                0xe89747
+              );
+      }
+      const H = (lot.roof = Math.max(h * v.base, v.alt));
+      if (v.alt > 0.001 && s.dirty) drawVariant(s, lot, v);
+      const band = v.band;
       if (band > 0.01) {
-        const c = v.warm > v.cool && v.warm > v.accent ? s.p.warn : v.cool > v.accent ? s.p.good : s.p.course;
+        const c = v.tint;
         border(l, x, z, 4.14, 4.43, H + 0.24, c, 0.105 * band);
         l(x, Math.max(0.26, H - 0.29), z + 2.25, 3.54, 0.18 * band, 0.075, c);
       }
@@ -16780,34 +17102,13 @@ bmd21:{ext:[
         s.halos.paint(s.shopGlow + i * 2, s.tint);
         s.halos.paint(s.shopGlow + i * 2 + 1, s.tint);
       });
-    if (V.line > 0.01) {
-      border(l, -29.03, -16.5, 13.18, 13.82, 0.21, s.p.course, 0.24 * V.line);
-      for (let j = 0; j <= 13; j++) l(-22.44, 0.78 * V.line, -23 + j, 0.12, 1.55 * V.line, 0.12, s.p.course);
-    }
-    if (V.flood > 0.01) {
-      border(l, 26.96, 9.5, 8.78, 11.43, V.flood + 0.22, s.p.course, 0.17);
-      s.water.visible = true;
-      s.water.position.set(31.3, V.flood / 2 - 0.07, 9.5);
-      s.water.scale.y = V.flood;
-      for (let j = 0; j < 45; j++) {
-        const t = j * 1.51;
-        l(
-          31.3 + 8.81 * sin(t),
-          V.flood - 0.042,
-          9.5 + 6.78 * cos(t * 4.48),
-          0.43 + 0.2 * sin(t + s.time),
-          0.02,
-          0.04,
-          0x9ad5e4
-        );
-      }
-    } else s.water.visible = false;
+    overlays(s);
   }
 
   function crane(s, lot, v, b, l) {
     const x = lot.x - 1.6,
       z = lot.z - 1.54,
-      H = (lot.h + 4.3) * v.crane;
+      H = (Math.max(lot.h, lot.roof) + 4.3) * v.crane;
     const c = v.stop > 0.5 ? 0x9b8270 : 0xf4af42;
     for (const k of [-1, 1])
       for (const m of [-1, 1]) b(x + k * 0.21, H / 2, z + m * 0.21, 0.086, H, 0.086, c);
@@ -16845,12 +17146,13 @@ bmd21:{ext:[
     s.sparks.reset();
     const m = s.mobile.put,
       l = s.bulbs.put;
-    const people = Math.min(220, Math.round(quality * V.crowd));
+    winterMotion(s, t, quality);
+    const people = Math.round(quality * V.crowd);
     for (let i = 0; i < people; i++) {
       const p = s.walkers[i],
         moving = p.u + (t * p.speed * p.side) / 80;
       const core = i % 3 !== 0,
-        len = core ? 78 - 55 * V.core : 79;
+        len = core ? 78 - 55 * 0 : 79;
       let x = ((((((moving * 80) / len) % 1) + 1) % 1) - 0.5) * len;
       if (!core && i % 2 === 0) x = 16 + (((((moving * 2.15) % 1) + 1) % 1) - 0.5) * 41;
       const z = core ? -3.48 - p.lane * 0.97 : i % 2 === 0 ? -18.03 + p.lane * 0.36 : 3.5 + p.lane * 0.82;
@@ -16860,7 +17162,7 @@ bmd21:{ext:[
       for (const k of [-1, 1])
         m(x + k * 0.064, 0.117, z, 0.075, 0.22, 0.1, 0x283140, 0, k * 0.46 * sin(i + t * 7));
     }
-    for (let i = 0; i < Math.floor(s.cars.length * quality); i++) {
+    for (let i = 0; i < Math.floor(s.cars.length * quality * V.traffic); i++) {
       const car = s.cars[i],
         k = car.side,
         vertical = i % 3 !== 0;
@@ -16895,7 +17197,14 @@ bmd21:{ext:[
         );
       }
     }
-    const train = ((t * 4.3 + 69) % 139) - 69;
+    // Ease to a stop next to the passenger hall, dwell, depart.
+    const phase = (t + 8) % 39;
+    const train =
+      phase < 15
+        ? mix(-62, 31, 1 - (1 - phase / 15) ** 2)
+        : phase < 21
+          ? 31
+          : mix(31, 94, ((phase - 21) / 18) ** 2);
     for (let i = 0; i < 4; i++) {
       const z = train - i * 6.86;
       m(-45, 0.92, z, 1.57, 1.65, 6.65, 0xe4ac42);
@@ -16916,26 +17225,389 @@ bmd21:{ext:[
       s.lastSnow = t;
       s.snow.position.x = 2.3 * sin(t * 0.4);
       pos.needsUpdate = true;
-      if (V.money > 0.01) cash(s, t, V.money, quality);
     }
   }
 
-  function cash(s, t, intensity, quality) {
-    const bank = s.groups.bank[0];
-    for (let i = 0; i < Math.round(68 * intensity * quality); i++) {
-      const u = (i * 0.618 + t * 0.35) % 1,
-        target = s.groups.front[i % s.groups.front.length];
-      const rain = i % 3 === 0;
-      const x = rain ? bank.x + sin(i * 14) * 3.1 : mix(bank.x, target.x, u);
-      const y = rain ? bank.h + 7 - u * 9 : mix(bank.h + 1, target.h + 1, u) + 4 * sin(u * PI);
-      const z = rain ? bank.z + cos(i * 13) * 3 : mix(bank.z, target.z, u) + 2.38 * sin(u * PI);
-      s.coins.put(x, y, z, 0.35, 0.08, 0.35, 0xffd468, t * 3 + i, 1.11);
-      s.sparks.put(x, y, z, 1.27, 1.27, 1, 0xffa232);
+  // Winter details. All procedural materials and instance buffers belong to this mount.
+  function winter(s) {
+    const b = s.fixed.put,
+      l = s.lit.put;
+    const plane = new T.PlaneGeometry();
+    s.windowGlow = batch(s, plane, s.glowMaterial, 1800, true);
+    s.variants = batch(s, s.box, s.matte, 1300, true);
+    s.variantGlass = batch(s, s.box, s.light, 2200, true);
+    s.wire = batch(
+      s,
+      s.box,
+      new T.MeshBasicMaterial({ transparent: true, opacity: 0.59, depthWrite: false }),
+      440,
+      true
+    );
+    s.water = batch(
+      s,
+      s.box,
+      new T.MeshBasicMaterial({ transparent: true, opacity: 0.64, depthWrite: false }),
+      12,
+      true
+    );
+    s.wheels = batch(s, new T.TorusGeometry(0.44, 0.055, 4, 12), s.matte, 110, true);
+    s.smoke = batch(
+      s,
+      plane,
+      new T.MeshBasicMaterial({
+        map: s.glowMaterial.map,
+        transparent: true,
+        opacity: 0.128,
+        depthWrite: false,
+        color: 0xd9e4ed,
+      }),
+      220,
+      true
+    );
+    s.chimneys = s.lots.filter((l) => ['terrace', 'shop'].includes(l.kind) && l.n % 2 === 0);
+    // A small fragment shader bends broken bands of lamplight. No environment map.
+    const mat = new T.ShaderMaterial({
+      uniforms: { clock: { value: 0 }, night: { value: 1 } },
+      vertexShader:
+        'varying vec2 p; void main(){p=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      fragmentShader: [
+        'varying vec2 p;uniform float clock;uniform float night;',
+        'void main(){float t=clock;float a=abs(p.y);',
+        'float crest=sin(21.*p.y+sin(2.4*p.x+t)+2.*t)*.28+sin(41.*p.y-1.6*t+p.x)*.22;',
+        'float x=p.x+crest;float u=abs(mod(x+1.5,10.4)-5.2);',
+        'float wave=pow(.5+.5*sin(p.y*58.+sin(p.x*4.+t)+t*2.7),3.);',
+        'vec3 base=mix(vec3(.12,.25,.32),vec3(.014,.054,.096),night);',
+        'vec3 c=base+vec3(.021,.055,.086)*wave+vec3(1.,.51,.16)*exp(-2.2*u)*(.16+.96*wave)*(.25+.75*a/3.);',
+        'gl_FragColor=vec4(c,1.);',
+        '#include <colorspace_fragment>',
+        '}',
+      ].join('\n'),
+    });
+    const sheet = new T.PlaneGeometry(200, 6.04);
+    const surface = new T.Mesh(sheet, mat);
+    surface.rotation.x = -PI / 2;
+    surface.position.y = -0.419;
+    s.scene.add(surface);
+    s.resources.add(mat);
+    s.resources.add(sheet);
+    s.ripples = mat.uniforms;
+    for (const x of roads)
+      for (const k of [-1, 1])
+        for (const end of [-1, 1]) {
+          const xx = x + k * 1.68,
+            z = end * 2.94;
+          b(xx, 0.47, z, 0.17, 1.12, 0.17, 0x29354a);
+          l(xx, 1.1, z, 0.23, 0.22, 0.23, 0xffdd9b);
+          s.halos.put(xx, 1.1, z, 1.82, 1.82, 1, 0xe68c45);
+        }
+    // Embedded tram rails and overhead lines.
+    for (const k of [-1, 1]) b(0, -0.045, 16.5 + k * 0.54, 84, 0.05, 0.058, 0xb5c4d2);
+    b(0, 3.55, 16.5, 83, 0.037, 0.036, 0x293342);
+    for (let x = -38; x <= 40; x += 8.7) {
+      b(x, 1.76, 18.05, 0.095, 3.61, 0.09, 0x283749);
+      b(x, 3.55, 17.21, 0.06, 0.065, 1.75, 0x283749);
+    }
+    // Finials and a small octagonal lantern at the base of the spire.
+    for (let i = 0; i < 8; i++) {
+      const a = (i * PI) / 4;
+      b(xAt(7) + 0.77 * sin(a), 12.46, -12 + 0.77 * cos(a), 0.13, 1.62, 0.13, 0xa69883);
+      l(
+        xAt(7) + 0.66 * sin(a + 0.39),
+        12.54,
+        -12 + 0.66 * cos(a + 0.39),
+        0.28,
+        0.97,
+        0.18,
+        0xffcc79,
+        a + 0.39
+      );
+    }
+  }
+  function cycle(s, x, z, rider, t) {
+    const b = s.mobile.put;
+    for (const side of [-1, 1]) {
+      s.wheels.put(x + 0.32 * side, 0.258, z, 0.49, 0.49, 0.49, 0x161f2b);
+      b(x + 0.16 * side, 0.36, z, 0.052, 0.42, 0.045, 0x8c4c34, 0, 0.9 * side);
+    }
+    b(x, 0.46, z, 0.6, 0.055, 0.052, 0xb88653);
+    b(x + 0.29, 0.45, z, 0.05, 0.52, 0.05, 0x333e47, 0, 0.26);
+    b(x - 0.19, 0.59, z, 0.21, 0.076, 0.12, 0x172634);
+    b(x + 0.26, 0.72, z, 0.075, 0.05, 0.31, 0xc0c7ca);
+    if (!rider) return;
+    b(x - 0.09, 0.81, z, 0.24, 0.46, 0.29, 0x365373, 0, -0.32);
+    b(x, 0.1 + 1.02, z, 0.19, 0.2, 0.2, 0xe1b494);
+    b(x, 1.22, z, 0.215, 0.1, 0.218, 0xb55742);
+    b(x + 0.14, 0.81, z, 0.4, 0.075, 0.25, 0x38486a, 0, -0.48);
+    for (const k of [-1, 1])
+      b(
+        x - 0.07,
+        0.48 + 0.072 * k * sin(t * 7),
+        z + k * 0.106,
+        0.082,
+        0.39,
+        0.09,
+        0x313442,
+        0,
+        0.39 * k * sin(t * 7)
+      );
+    s.bulbs.put(x + 0.37, 0.54, z, 0.07, 0.092, 0.093, 0xffdf8f);
+  }
+  function winterMotion(s, t, quality) {
+    const night = s.reduced ? 1 : ease(t / 13);
+    s.sky.intensity = mix(1.86, 0.74, night);
+    s.moon.intensity = mix(1.51, 1.06, night);
+    s.sun.intensity = mix(1.34, 0.4, night);
+    s.scene.fog.color.set(0x9e91a1).lerp(s.tint.set('#34496b').lerp(color(s.p.bg), 0.27), night);
+    s.glowMaterial.opacity = 0.33 + 0.43 * night;
+    s.ripples.clock.value = t;
+    s.ripples.night.value = night;
+    const b = s.mobile.put,
+      l = s.bulbs.put;
+    s.wheels.reset();
+    s.smoke.reset();
+    const tram = ((t * 2.95 + 35) % 104) - 52;
+    for (let j = 0; j < 3; j++) {
+      const x = tram - 3.54 * j;
+      b(x, 0.7, 16.5, 3.5, 1.3, 1.3, 0xb43933);
+      b(x, 1.32, 16.5, 3.46, 0.27, 1.39, 0xe6e5d7);
+      b(x, 0.84, 16.5, 3.53, 0.62, 1.33, 0x243945);
+      for (let i = -1; i <= 1; i++) l(x + i * 1.07, 0.83, 17.185, 0.84, 0.42, 0.04, 0xffd697);
+      if (j === 0) for (const k of [-1, 1]) l(x + 1.78, 0.31, 16.5 + k * 0.43, 0.08, 0.2, 0.15, 0xffdfa0);
+    }
+    b(tram - 3.4, 1.98, 16.5, 0.1, 1.43, 0.08, 0x233541, 0, -0.68);
+    b(tram - 3.4, 2.96, 16.5, 0.1, 1.4, 0.08, 0x233541, 0, 0.68);
+    const boat = ((t * 1.13 + 41) % 95) - 47.5;
+    const y = -0.22 + 0.031 * sin(t * 2.1);
+    b(boat, y, 0, 3.62, 0.33, 1.27, 0x162638);
+    b(boat, y + 0.23, 0, 3.34, 0.16, 1.16, 0xb88757);
+    b(boat - 0.21, y + 0.52, 0, 2.5, 0.55, 1.03, 0x6a493a);
+    b(boat - 0.21, y + 0.86, 0, 2.72, 0.13, 1.12, 0xe8e5d9);
+    for (let j = 0; j < 4; j++) l(boat - 1.12 + j * 0.59, y + 0.54, 0.533, 0.46, 0.32, 0.034, 0xffce84);
+    for (const k of [-1, 1]) l(boat - 2.85, y - 0.13, k * 0.79, 2, 0.02, 0.062, 0x689aad, k * 0.21);
+    for (let i = 0; i < 12; i++)
+      cycle(s, [-14, 7, 26, -37][i % 4] + Math.floor(i / 4) * 1.13, i % 4 === 3 ? 23.95 : 3.37, false, t);
+    for (let j = 0; j < 6 * quality; j++)
+      cycle(s, ((t * (1.71 + j * 0.08) + j * 13.7) % 80) - 40, j % 2 ? -4.24 : 4.19, true, t + j);
+    if (!s.reduced && s.tier < 2)
+      for (const lot of s.chimneys) {
+        const v = s.view.lots[lot.n];
+        if (v.base < 0.8 || v.occ < 0.2) continue;
+        for (let n = 0; n < 3; n++) {
+          const u = (t * 0.23 + n / 3 + lot.n * 0.37) % 1;
+          const w = 0.43 + 1.97 * u;
+          s.smoke.put(
+            lot.x + 1.58 + 0.91 * u + 0.16 * sin(t + lot.n + u * 5),
+            lot.roof + 1.66 + u * 2.47,
+            lot.z - 1.1,
+            w,
+            w * 1.29,
+            1,
+            0xd1d7e3
+          );
+        }
+      }
+    for (const fx of s.view.effects) actors(s, fx, s.reduced ? 0 : t, quality);
+  }
+
+  // Variants are redrawn only during a state change. Extensions use the same
+  // instanced façade and roof kit, including a civic portico and a clock lantern.
+  function drawVariant(s, lot, v) {
+    const specData = spec(v.kind),
+      h = v.alt,
+      x = lot.x,
+      z = lot.z;
+    const b = s.variants.put,
+      l = s.variantGlass.put;
+    const w = clamp(specData.width || 3.88, 0.5, 4.14),
+      d = clamp(specData.depth || 4.15, 0.5, 4.38);
+    const n = clamp(Math.round(specData.floors || h / 1.21), 1, 18);
+    const c = s.tint.set(specData.colour ?? specData.color ?? '#907563').lerp(s.gray, v.gray);
+    const trim = specData.trim || '#dce4ec';
+    const optional = clamp(h / 1.8);
+    b(x, h / 2, z, w, h, d, c);
+    b(x, h + 0.04, z, w + 0.14, 0.12 * optional, d + 0.16, trim);
+    for (let i = 0; i < n; i++) {
+      const y = (h * (i + 0.54)) / n;
+      b(x, (h * i) / n + 0.055, z, w + 0.055, 0.072 * optional, d + 0.08, trim);
+      for (let j = 0; j < 4; j++) {
+        const a = ((j - 1.5) * w) / 4;
+        const on = ((i * 17 + j * 31 + lot.n * 59) % 101) / 101 < v.occ;
+        const tint = on ? specData.window || 0xffce81 : 0x25394c;
+        l(x + a, y, z + d / 2 + 0.033, w * 0.165, (h * 0.56) / n, 0.05, tint);
+        l(x + w / 2 + 0.025, y, z + a, 0.05, (h * 0.56) / n, d * 0.16, tint);
+        if (on && j === 1) s.windowGlow.put(x + a, y, z + d / 2 + 0.07, 1.96, 1.2, 1, 0xe68c47);
+      }
+    }
+    if (specData.roof === 'gable') {
+      for (const k of [-1, 1])
+        b(x + k * w * 0.25, h + 0.46 * optional, z, w * 0.64, 0.21, d + 0.23, trim, 0, -k * 0.49);
+    } else if (specData.roof === 'civic') {
+      for (let j = -2; j <= 2; j++)
+        b(x + j * w * 0.2, h * 0.46, z + d / 2 + 0.12, 0.18, h * 0.92, 0.28, trim);
+      b(x, h - 0.16, z + d / 2 + 0.15, w + 0.16, 0.39, 0.39, trim);
+      b(x, h + 0.61, z, 1.63, 1.19, 1.68, c);
+      b(x, h + 1.26, z, 1.84, 0.18, 1.89, trim);
+      l(x, h + 0.61, z + 0.86, 0.57, 0.6, 0.05, 0xffd692);
+      b(x, h + 1.97, z, 0.07, 1.5, 0.07, 0xb99864);
+      b(x + 0.36, h + 2.43, z, 0.72, 0.44, 0.075, s.p.course);
+    } else b(x + 0.34, h + 0.18, z - 0.34, w * 0.54, 0.29 * optional, d * 0.36, 0x48576a);
+    if (v.kind === 'shop') b(x, 0.97, z + d / 2 + 0.25, w, 0.21, 0.65, 0xac4741);
+  }
+  function overlays(s) {
+    const l = s.signals.put,
+      b = s.detail.put,
+      g = s.wire.put;
+    s.water.reset();
+    s.wire.reset();
+    for (const lot of s.lots) {
+      const f = s.view.lots[lot.n].ghost;
+      if (f < 0.01) continue;
+      const h = Math.max(5.4, lot.roof + 2) * f;
+      for (let y = 0.26; y < h; y += 1.17) border(g, lot.x, lot.z, 4.07, 4.3, y, s.p.course, 0.065);
+      border(g, lot.x, lot.z, 4.07, 4.3, h, s.p.course, 0.095);
+      for (const i of [-1, 1])
+        for (const j of [-1, 1]) g(lot.x + i * 2.035, h / 2, lot.z + j * 2.15, 0.07, h, 0.07, s.p.course);
+    }
+    const wet = s.view.effects.filter((o) => o.kind === 'water');
+    for (const fx of s.view.effects) {
+      const f = fx.level,
+        r = fx.rect;
+      if (fx.kind === 'meter') {
+        const { x, z, roof } = fx.anchor,
+          y = (roof || 0) + 0.73;
+        const opacity = fx.weight ?? 1;
+        b(x, y + 2, z, 0.86 * opacity, 4, 0.77, 0x1e3549);
+        l(x, y + 2 * f, z + 0.11, 0.7 * opacity, 4 * f, 0.84, fx.tint);
+        l(x, y + 4 * f, z + 0.11, 1.11 * opacity, 0.08, 0.99, fx.tint);
+        for (let j = 0; j <= 4; j++) l(x - 0.48, y + j, z + 0.43, 0.23 * opacity, 0.055, 0.086, 0xd1e8ed);
+      }
+      if (fx.kind === 'boundary' && f > 0.01) {
+        let y = 0.33;
+        for (const w of wet)
+          if (
+            Math.abs(r.x - w.rect.x) < (r.w + w.rect.w) / 2 &&
+            Math.abs(r.z - w.rect.z) < (r.d + w.rect.d) / 2
+          )
+            y = Math.max(y, w.level + 0.16);
+        border(l, r.x, r.z, r.w + 0.31, r.d + 0.33, y, s.p.course, 0.168 * f);
+        for (let i = 1; i <= 3; i++)
+          border(g, r.x, r.z, r.w + 0.31, r.d + 0.33, y, s.p.course, (0.18 + i * 0.068) * f);
+        for (const k of [-1, 1])
+          for (const j of [-1, 1])
+            l(
+              r.x + (k * (r.w + 0.31)) / 2,
+              y + 0.55 * f,
+              r.z + (j * (r.d + 0.33)) / 2,
+              0.116,
+              1.11 * f,
+              0.116,
+              s.p.course
+            );
+      }
+      if (fx.kind === 'water' && f > 0.01) {
+        s.water.put(r.x, f / 2 - 0.05, r.z, r.w + 1.4, f, r.d + 3.33, 0x409de5);
+        for (let j = 0; j < 48; j++) {
+          const t = j * 1.52;
+          l(
+            r.x + r.w * 0.5 * sin(t),
+            f - 0.024,
+            r.z + (r.d + 3) * 0.48 * cos(4.48 * t),
+            0.42 + 0.2 * sin(t + s.time),
+            0.019,
+            0.05,
+            0x9adde8
+          );
+        }
+      }
+    }
+  }
+  function actors(s, fx, t, quality) {
+    const m = s.mobile.put,
+      l = s.bulbs.put;
+    const { kind, level, rect: r } = fx;
+    function person(x, y, z, n) {
+      m(x, y + 0.27, z, 0.258, 0.49, 0.24, [0xb2533d, 0x48839c, 0x33476a, 0xd39648][n % 4]);
+      m(x, y + 0.61, z, 0.182, 0.2, 0.18, 0xcfa88f);
+      m(x, y + 0.703, z, 0.21, 0.089, 0.2, 0x283444);
+    }
+    if (kind === 'people') {
+      for (let i = 0; i < Math.round(quality * level * 102); i++) {
+        const a = s.walkers[i],
+          len = Math.max(4, r.w);
+        const phase = (a.u + (t * a.speed * a.side) / len + 100) % 1;
+        person(r.x + (phase - 0.5) * len, 0.018, r.z + r.d / 2 + 0.23 + 0.56 * a.lane, i);
+      }
+    } else if (kind === 'crowd') {
+      const rally = fx.style === 'protest';
+      for (let i = 0; i < Math.round(quality * level * (rally ? 26 : 16)); i++) {
+        const a = i * 2.39996,
+          u = 0.42 * Math.sqrt(i + 0.5);
+        const x = r.x + sin(a) * u,
+          z = r.z + r.d / 2 + 0.48 + cos(a) * u * 0.42;
+        person(x, 0, z, i);
+        if (i % (rally ? 3 : 7) === 0) {
+          m(x + 0.17, 0.78, z, 0.048, 1.3, 0.047, 0x875843);
+          l(x + 0.17, 1.46 + 0.039 * sin(i + t * 2), z, 0.82, 0.48, 0.06, rally ? s.p.warn : s.p.course);
+          for (const y of [1.42, 1.54])
+            m(x + 0.17, y + 0.039 * sin(i + t * 2), z + 0.04, 0.52, 0.057, 0.03, 0x203142);
+        }
+      }
+    } else if (kind === 'flows' && level > 0.001) {
+      const a = fx.start,
+        b = fx.end,
+        money = fx.what === 'money';
+      // In reduced motion replace moving tokens with a fixed directional route.
+      const count = s.reduced ? 9 : Math.ceil((money ? 28 : 15) * quality * level);
+      for (let i = 0; i < count; i++) {
+        const u = (i * 0.618034 + t * 0.265) % 1;
+        const x = mix(a.x, b.x, u),
+          z = mix(a.z, b.z, u) + 1.4 * sin(u * PI);
+        const y = mix((a.roof || 0) + 0.92, (b.roof || 0) + 0.92, u) + sin(PI * u) * 4.7;
+        if (s.reduced) {
+          // A single solid route indicates the direction without moving particles.
+          const k = (i + 0.5) / count;
+          const dx = (b.x - a.x) / count,
+            dz = (b.z - a.z) / count;
+          const dy = ((b.roof || 0) - (a.roof || 0)) / count;
+          const span = Math.hypot(dx, dz, dy);
+          l(
+            mix(a.x, b.x, k),
+            mix(a.roof || 0, b.roof || 0, k) + 1.4,
+            mix(a.z, b.z, k),
+            span + 0.02,
+            0.096,
+            0.11 + 0.15 * k,
+            money ? 0xffce74 : s.p.course,
+            Math.atan2(-dz, dx),
+            Math.asin(dy / (span || 1))
+          );
+          continue;
+        }
+        if (money) {
+          s.coins.put(x, y, z, 0.39, 0.087, 0.39, 0xffdc77, t * 3 + i, 1.13);
+          s.sparks.put(x, y, z, 1.47, 1.47, 1, 0xffb33e);
+          if (i % 2 === 0) {
+            const q = (i * 0.716 + t * 0.38) % 1;
+            s.coins.put(
+              a.x + 2.36 * sin(i * 7),
+              (a.roof || 0) + 7.1 - q * 7,
+              a.z + 2.26 * cos(i * 11),
+              0.33,
+              0.08,
+              0.33,
+              0xffd16e,
+              t + i,
+              1.1
+            );
+          }
+        } else if (fx.what === 'goods') {
+          m(x, y, z, 0.61, 0.6, 0.63, 0xe89b56);
+          l(x, y, z, 0.15, 0.61, 0.65, 0xffdc9e);
+        } else person(x, y, z, i);
+      }
     }
   }
 
-  // Project the anchors into one high-DPI canvas. Labels stay crisp even if
-  // the quality manager lowers the drawing buffer resolution of the city.
   function roundBox(c, x, y, w, h, r, fill, line) {
     c.beginPath();
     if (c.roundRect) c.roundRect(x, y, w, h, r);
@@ -16957,7 +17629,7 @@ bmd21:{ext:[
   }
   function widget(s, small) {
     const { ctx: c, width: w, p } = s,
-      q = s.step.q;
+      q = s.step.quadrant;
     const W = small ? 120 : 174,
       H = small ? 92 : 118,
       x = w - W - 14,
@@ -16977,6 +17649,20 @@ bmd21:{ext:[
         roundBox(c, xx - W * 0.233, yy - H * 0.224, W * 0.466, H * 0.448, 7, p.course);
         c.globalAlpha = 1;
       }
+      if (s.options.widgetLabels) {
+        text(
+          c,
+          s.options.widgetLabels[n - 1],
+          xx,
+          yy,
+          active ? p.course : '#bdcde0',
+          small ? 11 : 13,
+          700,
+          'center',
+          W * 0.43
+        );
+        continue;
+      }
       text(c, roman[n], xx, yy - 7, active ? p.course : '#9aadc2', small ? 11 : 13, 750);
       text(
         c,
@@ -16995,7 +17681,7 @@ bmd21:{ext:[
     c.moveTo(x + 7, cy);
     c.lineTo(x + W - 7, cy);
     c.stroke();
-    if (s.lesson.id === 'market-clearing') {
+    if (s.view.loop > 0) {
       const a = W * 0.457,
         b = H * 0.444;
       const path = [
@@ -17024,13 +17710,13 @@ bmd21:{ext:[
       small = w < 600 || h < 410;
     const ink = s.ink;
     c.clearRect(0, 0, w, h);
-    const avoid = s.step.q ? [widget(s, small)] : [];
-    const full = s.mode === 'fullscreen';
+    const avoid = s.options.widget && s.step.quadrant ? [widget(s, small)] : [];
+    const full = s.options.caption && s.mode === 'fullscreen';
     const bottom = h - (full ? (small ? 79 : 64) : 10);
     if (full) {
-      const q = s.step.q,
+      const q = s.step.quadrant,
         label = s.step.label;
-      const prefix = q ? roman[q] + '  /  ' + quadrant[q] : 'December evening';
+      const prefix = q ? s.options.widgetLabels?.[q - 1] || roman[q] + '  /  ' + quadrant[q] : s.lesson.title;
       const cw = Math.min(w - 22, Math.max(240, label.length * 7.9 + 46)),
         ch = small ? 62 : 49;
       roundBox(c, (w - cw) / 2, h - ch - 11, cw, ch, 11, 'rgba(8,19,32,.93)', '#486074');
@@ -17041,25 +17727,55 @@ bmd21:{ext:[
         text(c, label.slice(n + 1), w / 2, h - 25, ink, 12, 550, 'center', cw - 17);
       } else text(c, label, w / 2, h - 27, ink, small ? 12 : 14, 550, 'center', cw - 16);
     }
+    if (s.pair) {
+      c.fillStyle = 'rgba(6,16,29,.92)';
+      c.fillRect(Math.floor(w / 2) - 2, 0, 4, bottom);
+      for (const lens of s.pair) {
+        const W = Math.min(188, lens.width - 18),
+          x = lens.left + (lens.width - W) / 2,
+          y = bottom - 37;
+        roundBox(c, x, y, W, 30, 7, 'rgba(9,22,37,.95)', '#6891aa');
+        text(
+          c,
+          lens.title || lens.cfg.focus,
+          x + W / 2,
+          y + 15,
+          p.course,
+          small ? 11 : 13,
+          740,
+          'center',
+          W - 12
+        );
+        avoid.push({ x, y, w: W, h: 30 });
+      }
+    }
     const project = new T.Vector3();
     const placed = [];
     for (const tag of s.labels) {
       if (tag.alpha < 0.015) continue;
       const lot = tag.lot;
-      project.set(lot.x, lot.roof + 0.78, lot.z).project(s.camera);
-      const ax = ((project.x + 1) * w) / 2,
+      const lens = whichLens(s, lot);
+      const left = lens?.left ?? 0,
+        width = lens?.width ?? w;
+      project
+        .set(lot.x, (lot.roof || 0) + (tag.meter != null ? 5.3 : 0.78), lot.z)
+        .project(lens?.camera ?? s.camera);
+      const ax = left + ((project.x + 1) * width) / 2,
         ay = ((1 - project.y) * h) / 2;
-      if (project.z > 1 || project.z < -1 || ax < 0 || ax > w || ay > h || ay < 0) continue;
-      const size = small ? 11 : 13,
-        H = small ? 26 : 32;
+      if (project.z > 1 || project.z < -1 || ax < left || ax > left + width || ay > h || ay < 0) continue;
+      const size = (small ? 11 : 13) * s.options.tagScale,
+        H = (small ? 26 : 32) * s.options.tagScale + (tag.meter != null ? 9 : 0);
       c.font = '650 ' + size + 'px system-ui, sans-serif';
-      const W = Math.min(w - 18, Math.ceil(c.measureText(tag.str).width) + 24);
-      const X = clamp(ax - W / 2, 8, w - W - 8);
+      const W = Math.min(
+        width - 18,
+        Math.max(tag.meter != null ? 100 : 10, Math.ceil(c.measureText(tag.str).width) + 24)
+      );
+      const X = clamp(ax - W / 2, left + 8, left + width - W - 8);
       let box = null;
       for (let row = 0; row < 14 && !box; row++) {
         const y = clamp(ay - H - 21 - (row % 2 ? -1 : 1) * Math.ceil(row / 2) * (H + 5), 9, bottom - H);
         for (const shift of [0, -0.55, 0.55, -1, 1]) {
-          const x = clamp(X + W * shift, 8, w - W - 8);
+          const x = clamp(X + W * shift, left + 8, left + width - W - 8);
           if (
             !avoid.some((a) => x < a.x + a.w + 5 && x + W + 5 > a.x && y < a.y + a.h + 4 && y + H + 4 > a.y)
           ) {
@@ -17072,13 +17788,13 @@ bmd21:{ext:[
       avoid.push(box);
       placed.push({ box, tag });
       c.globalAlpha = tag.alpha * 0.9;
-      c.strokeStyle = p[tag.tint];
+      c.strokeStyle = tag.tint;
       c.lineWidth = 1.3;
       c.beginPath();
       c.moveTo(ax, ay);
       c.lineTo(box.x + W / 2, box.y + H / 2);
       c.stroke();
-      c.fillStyle = p[tag.tint];
+      c.fillStyle = tag.tint;
       c.beginPath();
       c.arc(ax, ay, 3.3, 0, PI * 2);
       c.fill();
@@ -17088,532 +17804,410 @@ bmd21:{ext:[
       tag,
     } of placed) {
       c.globalAlpha = tag.alpha;
-      const bright = p[tag.tint];
-      roundBox(c, x, y, W, H, 7, 'rgba(10,21,34,.96)', bright);
-      text(c, tag.str, x + W / 2, y + H / 2 + 0.5, bright, sizeFor(w, h), 650, 'center', W - 14);
+      const bright = tag.tint;
+      const sign = tag.style === 'sign',
+        banner = tag.style === 'banner';
+      roundBox(c, x, y, W, H, sign ? 2 : banner ? 4 : 8, sign ? bright : 'rgba(8,20,34,.97)', bright);
+      if (banner) {
+        c.fillStyle = bright;
+        c.fillRect(x + 3, y + 3, 4, H - 6);
+      }
+      text(
+        c,
+        tag.str,
+        x + W / 2,
+        y + H / 2 + (tag.meter != null ? -4 : 0.5),
+        sign ? '#101b25' : bright,
+        (small ? 11 : 13) * s.options.tagScale,
+        sign || banner ? 800 : 650,
+        'center',
+        W - 14
+      );
+      if (tag.meter != null) {
+        roundBox(c, x + 8, y + H - 10, W - 16, 5, 2, '#344659');
+        roundBox(c, x + 8, y + H - 10, (W - 16) * tag.meter, 5, 2, bright);
+      }
     }
     c.globalAlpha = 1;
   }
-  const sizeFor = (w, h) => (w < 600 || h < 410 ? 11 : 13);
-
-  // 4. Scene score. Each cue patches the preceding state; evaluating a prefix
-  // off-screen makes a direct jump deterministic, including reverse navigation.
-  const town = [0, 4.7, -5, 50, 0.41],
-    offices = [17.6, 4, -21, 37, 0.32],
-    works = [-26, 3, -16, 34, 0.32],
-    street = [0, 2, -6.5, 35, 0.27],
-    rental = [0, 2, 7, 30, 0.35],
-    low = [31, 2, 9, 25, 0.35],
-    conversion = [26, 4, -21, 23, 0.32],
-    west = [-29, 3, -20, 35, 0.31],
-    centre = [12, 4, -17, 42, 0.34];
-  const cue = (id, q, label, focus, run) => ({ id, q, label, focus, run });
-  const lesson = (id, title, ...steps) => ({ id, title, steps });
-  const up = { warm: 1, cool: 0, accent: 0 },
-    down = { cool: 0, warm: 0, accent: 1 };
-  const green = { cool: 1, warm: 0, accent: 0 },
-    plain = { cool: 0, warm: 0, accent: 0 };
-  const start = { build: 0.42, crane: 1, scaffold: 1, stop: 0, occ: 0, ...green };
-  const complete = { build: 1, crane: 0, scaffold: 0, occ: 0.73, ...green };
-  const clear = { crane: 0, build: 0, scaffold: 0, occ: 0, ...plain };
-  const scores = [
-    lesson(
-      'q4-demand-up',
-      'Demand for space rises',
-      cue('arrivals', 1, 'More households and firms fill space. Rents rise.', centre, (a) => {
-        a.world({ crowd: 210 });
-        a.set('offices', { occ: 0.99, ...up });
-        a.set('shops', { occ: 1 });
-        a.tag('front', 1, 'Rent ▲ {rent|€250/m²}', 'warn');
-        a.tag('front', 4, 'Occupied ▲ {occupancy|98%}', 'warn');
-      }),
-      cue('values', 2, 'Higher rent lifts asset prices at the same cap rate.', offices, (a) => {
-        a.tag('front', 1, 'Price ▲ {price|€5,000/m²}', 'warn');
-        a.tag('front', 5, 'Cap rate  {yield|5%}');
-      }),
-      cue('starts', 3, 'Higher values make new construction viable.', works, (a) => {
-        a.set('front', plain);
-        a.set('plots', start);
-        a.tag('plan', 1, 'Starts ▲ {starts|8 sites}', 'good');
-      }),
-      cue('delivery', 4, 'Completed buildings increase the available stock.', works, (a) => {
-        a.set('plots', complete);
-        a.tag('plan', 2, 'Stock ▲ {stock|+8 buildings}', 'good');
-      }),
-      cue('settle', 1, 'Rents ease back towards replacement cost.', centre, (a) => {
-        a.set('plots', plain);
-        a.set('offices', { occ: 0.84, ...green });
-        a.tag('front', 2, 'Rent ▼ {rent|€218/m²}', 'good');
-      })
-    ),
-    lesson(
-      'q4-demand-down',
-      'Telework reduces office demand',
-      cue('telework', 1, 'Offices empty as firms take less space. Rents fall.', offices, (a) => {
-        a.world({ crowd: 41 });
-        a.set('offices', { occ: 0.07, ...down });
-        a.tag('front', 1, 'TE HUUR / FOR RENT');
-        a.tag('front', 4, 'Rent ▼ {rent|€155/m²}');
-        a.tag('front', 6, 'TE HUUR');
-      }),
-      cue('markdown', 2, 'Lower office rents reduce asset values.', offices, (a) => {
-        a.tag('front', 2, 'Value ▼ {price|€3,100/m²}');
-        a.tag('front', 5, 'FOR RENT');
-      }),
-      cue('retreat', 3, 'Developers cancel starts and remove cranes.', works, (a) => {
-        a.set('plots', { crane: 0, stop: 1, accent: 1 });
-        a.tag('starts', 1, 'Starts ▼ {starts|0}');
-      }),
-      cue('sticky-stock', 4, 'Stock barely shrinks. Vacant offices remain.', offices, (a) => {
-        a.set('front', { gray: 0.6 });
-        a.tag('front', 0, 'TE HUUR');
-        a.tag('front', 3, 'Vacancy ▲ {vacancy|29%}', 'warn');
-        a.tag('front', 6, 'Stock  {stock|−0.2%}');
-      })
-    ),
-    lesson(
-      'capital-qe',
-      'Bond purchases and real estate prices',
-      cue('bids', 2, 'QE lowers cap rates. Investors bid up prices.', offices, (a) => {
-        a.set('front', up);
-        a.world({ money: 1 });
-        a.tag('bank', 0, 'Central bank · QE', 'course2');
-        a.tag('front', 3, 'Cap rate ▼ {yield|4%}');
-        a.tag('front', 6, 'Price ▲ {price|€5,500/m²}', 'warn');
-      }),
-      cue('pipeline', 3, 'Cheaper capital brings more projects forward.', works, (a) => {
-        a.world({ money: 0 });
-        a.set('plots', start);
-        a.tag('plan', 1, 'Starts ▲ {starts|8 sites}', 'good');
-      }),
-      cue('expansion', 4, 'New supply arrives while demand stays flat.', works, (a) => {
-        a.set('plots', { ...complete, occ: 0.37 });
-        a.tag('plan', 3, 'Stock ▲ {stock|+8 buildings}', 'good');
-      }),
-      cue('oversupply', 1, 'Extra space raises vacancy and pushes rents down.', offices, (a) => {
-        a.set('offices', { occ: 0.24, ...down });
-        a.set('plots', { occ: 0.25, ...down });
-        a.tag('front', 1, 'Vacancy ▲ {vacancy|18%}', 'warn');
-        a.tag('front', 4, 'Rent ▼ {rent|€182/m²}');
-        a.tag('front', 6, 'TE HUUR');
-      })
-    ),
-    lesson(
-      'costs-up',
-      'Construction costs rise',
-      cue('pause', 3, 'Higher costs stop cranes and deter new starts.', works, (a) => {
-        a.set('starts', { stop: 1, ...up });
-        a.tag('starts', 1, 'Cost ▲ {cost|+22%}', 'warn');
-        a.tag('plan', 3, 'Starts ▼ {starts|0}');
-      }),
-      cue('withdrawals', 4, 'Old buildings leave the stock faster than delivery.', west, (a) => {
-        a.set('obsolete', { base: 0, rubble: 1, occ: 0, ...down });
-        a.tag('obsolete', 2, 'Stock ▼ {stock|−7 buildings}');
-      }),
-      cue('scarcity', 1, 'Scarcer space commands higher rents.', offices, (a) => {
-        a.set('offices', { occ: 0.96, ...up });
-        a.tag('front', 3, 'Rent ▲ {rent|€260/m²}', 'warn');
-      }),
-      cue('repricing', 2, 'Rising rents lift the value of standing buildings.', offices, (a) => {
-        a.tag('front', 3, 'Value ▲ {price|€5,200/m²}', 'warn');
-      })
-    ),
-    lesson(
-      'energy-label',
-      'A minimum energy label for offices',
-      cue('closure', 4, 'D–G offices close. Only A–C space stays in use.', offices, (a) => {
-        a.set('offices', { label: 1 });
-        a.set('inefficient', { gray: 1, occ: 0 });
-        a.set('green', { occ: 0.82 });
-        a.tag('front', 1, 'F · Closed', 'warn');
-        a.tag('front', 2, 'G · Closed', 'warn');
-        a.tag('front', 4, 'E · Closed', 'warn');
-        a.tag('front', 6, 'D · Closed', 'warn');
-      }),
-      cue('compliant', 1, 'Tenants compete for A–C offices. Rents rise.', offices, (a) => {
-        a.set('green', { occ: 1, ...up });
-        a.tag('green', 0, 'A · Rent ▲ {rent|€270/m²}', 'good');
-        a.tag('green', 1, 'C · Rent ▲ {rentC|€248/m²}', 'good');
-      }),
-      cue('spread', 2, 'Values reflect a green premium and a brown discount.', offices, (a) => {
-        a.tag('green', 1, 'C · Premium ▲ {premium|+12%}', 'good');
-        a.tag('brown', 3, 'D · Discount ▼ {discount|−26%}', 'warn');
-      }),
-      cue(
-        'retrofit',
-        3,
-        'Retrofitting begins and new efficient offices rise.',
-        [20, 4, -20, 34, 0.31],
-        (a) => {
-          a.set('brown', { scaffold: 1, gray: 0.44, grade: 1, occ: 0.21 });
-          a.set('convert', { base: 0, efficient: 1, grade: 0, gray: 0, crane: 1, scaffold: 0.6, ...green });
-          a.tag('brown', 1, 'Retrofit → B', 'good');
-          a.tag('convert', 1, 'New · A', 'good');
-        }
-      )
-    ),
-    lesson(
-      'zoning-inelastic',
-      'Strict zoning and slow permits',
-      cue('pressure', 1, 'Demand rises against supply elasticity of 0.10.', centre, (a) => {
-        a.world({ crowd: 207 });
-        a.set('offices', { occ: 1, ...up });
-        a.tag('front', 1, 'Rent ▲ {rent|+24%}', 'warn');
-        a.tag('front', 4, 'Elasticity  {elasticity|0.10}');
-      }),
-      cue('permits', 3, 'The plan boundary blocks starts. Permits queue.', works, (a) => {
-        a.world({ line: 1 });
-        a.set('plan', { queue: 1 });
-        a.set('starts', { stop: 1 });
-        a.tag('plan', 1, 'Permits · {permits|4 waiting}');
-        a.tag('plan', 3, 'Outside plan', 'warn');
-      }),
-      cue('limited', 4, 'Only one site opens. Stock hardly grows.', works, (a) => {
-        a.one('starts', 0, complete);
-        a.tag('starts', 0, 'Stock ▲ {stock|+1 building}', 'good');
-        a.tag('plan', 3, 'Blocked', 'warn');
-      }),
-      cue('gap', 2, 'Prices climb far above construction cost.', offices, (a) => {
-        a.tag('front', 1, 'Price ▲ {price|€6,800/m²}', 'warn');
-        a.tag('front', 5, 'Cost  {cost|€3,400/m²}');
-      })
-    ),
-
-    lesson(
-      'stalled-sites',
-      'Why zoned land can stay empty',
-      cue('zoned', 3, 'Zoning allows homes, but plots are still empty.', works, (a) => {
-        a.set('plots', clear);
-        a.set('plan', { zone: 1 });
-        a.tag('plan', 1, 'Zoned · {capacity|4 plots}');
-      }),
-      cue('barriers', 3, 'Protected species and site problems delay work.', works, (a) => {
-        a.set('plan', { fence: 1 });
-        a.tag('plan', 0, 'Protected habitat', 'warn');
-        a.tag('plan', 3, 'Site remediation', 'warn');
-      }),
-      cue('overpaid', 2, 'Land price exceeds residual value. The developer waits.', works, (a) => {
-        a.tag('plan', 1, 'LP {landPrice|€1.2m} > LV {landValue|€0.9m}', 'warn');
-      }),
-      cue('release', 3, 'Owners bank land and release one plot at a time.', works, (a) => {
-        a.one('plan', 0, { ...start, fence: 0 });
-        a.tag('plan', 0, 'Released · 1', 'good');
-        a.tag('plan', 2, 'Banked · 3', 'warn');
-      })
-    ),
-    lesson(
-      'hysteresis',
-      'The lasting effects of a crisis',
-      cue('crash', 2, 'Prices fall and cranes leave quickly.', works, (a) => {
-        a.set('starts', { crane: 0, scaffold: 0, stop: 1, ...down });
-        a.set('offices', { occ: 0.25, ...down });
-        a.world({ crowd: 44 });
-        a.tag('starts', 1, 'Price ▼ {price|−32%}');
-        a.tag('plan', 3, 'Starts ▼ {starts|0}');
-      }),
-      cue('recovery', 2, 'Prices recover before the construction workforce.', offices, (a) => {
-        a.set('offices', { occ: 0.9, ...up });
-        a.world({ crowd: 150 });
-        a.tag('front', 3, 'Price ▲ {price|€4,800/m²}', 'warn');
-      }),
-      cue('lag', 3, 'With workers gone, construction restarts slowly.', works, (a) => {
-        a.one('starts', 0, { ...start, build: 0.49 });
-        a.tag('starts', 0, 'Restart · 1 crew', 'good');
-        a.tag('plan', 3, 'Workers needed', 'warn');
-      }),
-      cue('shortage', 1, 'A lasting shortage keeps rents high.', centre, (a) => {
-        a.set('offices', { occ: 1 });
-        a.tag('front', 2, 'Rent ▲ {rent|€275/m²}', 'warn');
-      })
-    ),
-    lesson(
-      'transformation',
-      'From offices to homes',
-      cue('empty', 1, 'Vacant offices earn little rental income.', conversion, (a) => {
-        a.set('convert', { occ: 0, gray: 0.8, ...down });
-        a.tag('convert', 0, 'TE HUUR / FOR RENT');
-        a.tag('convert', 1, 'Vacant');
-      }),
-      cue('convert', 2, 'Housing value covers office value plus conversion cost.', conversion, (a) => {
-        a.one('convert', 0, { base: 0, reuse: 1, scaffold: 1, gray: 0, ...green });
-        a.tag('convert', 0, 'Home {home|€4k} ≥ office {office|€2.5k} + cost {cost|€1k}', 'good');
-        a.tag('convert', 1, 'Alternative site');
-      }),
-      cue('rebuild', 3, 'The second site is demolished and rebuilt.', conversion, (a) => {
-        a.one('convert', 0, { scaffold: 0 });
-        a.one('convert', 1, { ...complete, base: 0, gray: 0, occ: 0 });
-        a.tag('convert', 0, 'Converted', 'good');
-        a.tag('convert', 1, 'Demolish + rebuild', 'course2');
-      }),
-      cue('move-in', 4, 'Residents move into both buildings.', conversion, (a) => {
-        a.world({ crowd: 204 });
-        a.set('convert', { occ: 0.98, ...green });
-        a.tag('convert', 0, 'Residents ▲ {residents|+48}', 'good');
-        a.tag('convert', 1, 'Occupied ▲ {occupancy|98%}', 'good');
-      })
-    ),
-    lesson(
-      'retail-agglomeration',
-      'The shopping street',
-      cue('footfall', 1, 'Shoppers cluster in the core. Edges are quieter.', street, (a) => {
-        a.world({ core: 0.88, crowd: 194 });
-        a.set('fringe', { occ: 0.48 });
-        a.set('core', { occ: 1, ...green });
-        a.tag('core', 1, 'Busy core', 'good');
-        a.tag('fringe', 3, 'Quiet edge');
-      }),
-      cue('online', 1, 'Online shopping grows. Edge shops close first.', [5, 2, -7, 42, 0.27], (a) => {
-        a.world({ core: 1, crowd: 104 });
-        a.set('fringe', { occ: 0, gray: 0.87, ...down });
-        a.tag('fringe', 2, 'TE HUUR');
-        a.tag('fringe', 4, 'Closed', 'warn');
-      }),
-      cue('adapt', 4, 'The core survives. Edge shops become homes.', [5, 2, -7, 42, 0.27], (a) => {
-        a.set('fringe', { base: 0, reuse: 1, gray: 0, occ: 0.76, ...green });
-        a.tag('core', 1, 'Retail cluster', 'good');
-        a.tag('fringe', 4, 'New homes', 'good');
-      })
-    ),
-    lesson(
-      'rental-sell-off',
-      'Rental homes for sale',
-      cue('for-sale', 2, 'Investors list rental homes one by one.', rental, (a) => {
-        a.set('sell', up);
-        a.tag('sell', 0, 'TE KOOP', 'warn');
-        a.tag('sell', 1, 'TE KOOP', 'warn');
-        a.tag('sell', 2, 'TE KOOP', 'warn');
-        a.tag('sell', 3, 'TE KOOP', 'warn');
-      }),
-      cue('tenure', 4, 'Sales to owner-occupiers shrink the rental stock.', rental, (a) => {
-        a.set('sell', { occ: 0.8, ...plain });
-        a.set('keep', down);
-        a.tag('sell', 0, 'Sold');
-        a.tag('keep', 2, 'Rentals ▼ {stock|−4}');
-      }),
-      cue('remaining', 1, 'Rents rise on the remaining rental homes.', rental, (a) => {
-        a.set('keep', { occ: 1, ...up });
-        a.tag('keep', 1, 'Rent ▲ {rent|€1,420/mo}', 'warn');
-        a.tag('keep', 3, 'Rent ▲ {change|+12%}', 'warn');
-      })
-    ),
-    lesson(
-      'flood-shock',
-      'A flood reveals climate risk',
-      cue('inundation', 4, 'Floodwater spreads beyond the mapped risk zone.', low, (a) => {
-        a.world({ flood: 1.52 });
-        a.set('known', down);
-        a.set('surprise', up);
-        a.tag('known', 0, 'Mapped zone');
-        a.tag('surprise', 0, 'Outside zone', 'warn');
-      }),
-      cue('new-news', 2, 'Prices fall most where flooding was unexpected.', low, (a) => {
-        a.tag('known', 0, 'Mapped ▼ {inside|−4%}');
-        a.tag('surprise', 1, 'Unexpected ▼ {outside|−16%}', 'warn');
-      }),
-      cue('risk', 2, 'A risk premium raises cap rates and occupancy falls.', low, (a) => {
-        a.world({ flood: 0.33 });
-        a.set('surprise', { occ: 0.07, gray: 0.62 });
-        a.set('known', { occ: 0.38 });
-        a.tag('surprise', 0, 'Cap rate ▲ {yield|6.2%}', 'warn');
-        a.tag('known', 1, 'Occupied ▼ {occupancy|78%}');
-      })
-    ),
-    lesson(
-      'market-clearing',
-      'Long-run equilibrium',
-      cue('rent', 1, 'Demand matches the space available at this rent.', town, (a) => {
-        a.tag('core', 2, 'Rent  {rent|€200/m²}');
-      }),
-      cue('capitalise', 2, 'Capitalised rent determines the asset price.', town, (a) => {
-        a.tag('front', 1, '{rent|€200} ÷ {yield|5%} = {price|€4,000}');
-      }),
-      cue('replace', 3, 'Construction just replaces withdrawals.', town, (a) => {
-        a.tag('core', 0, 'Build = withdrawals', 'good');
-      }),
-      cue('balance', 4, 'Net stock change is zero. The 4Q rectangle closes.', town, (a) => {
-        a.tag('core', 2, 'Δ stock = {net|0}', 'good');
-      })
-    ),
-    lesson(
-      'idle',
-      'December evening',
-      cue('evening', 0, 'Evening on the canal', town, () => {})
-    ),
-  ];
-
-  function snapshot(s, lesson, index, numbers) {
-    const view = {
-      focus: lesson.steps[index].focus.slice(),
-      crowd: 92,
-      core: 0,
-      money: 0,
-      line: 0,
-      flood: 0,
-      loop: lesson.id === 'market-clearing' ? index + 1 : 0,
-      lots: s.lots.map((lot) => ({
-        base: +(lot.kind !== 'site' && lot.kind !== 'vacant'),
-        reuse: 0,
-        efficient: 0,
-        build: lot.kind === 'site' ? 0.32 : 0,
-        crane: +(lot.kind === 'site'),
-        scaffold: +(lot.kind === 'site'),
-        grade: lot.grade,
-        occ: lot.occ,
-        warm: 0,
-        cool: 0,
-        accent: 0,
-        label: 0,
-        gray: 0,
-        rubble: 0,
-        queue: 0,
-        stop: 0,
-        fence: 0,
-        zone: 0,
-      })),
-    };
-    const labels = [],
-      used = new Set();
-    let active = false;
-    const api = {
-      world: (patch) => Object.assign(view, patch),
-      set: (group, patch) => s.groups[group].forEach((lot) => Object.assign(view.lots[lot.n], patch)),
-      one: (group, n, patch) => Object.assign(view.lots[s.groups[group][n].n], patch),
-      tag(group, n, str, tint = 'course') {
-        if (!active) return;
-        str = str.replace(/\{(\w+)\|([^}]+)\}/g, (_, key, fallback) => {
-          used.add(key);
-          return Object.hasOwn(numbers, key) ? String(numbers[key]) : fallback;
-        });
-        labels.push({ lot: s.groups[group][n], str, tint, alpha: 1 });
-      },
-    };
-    for (let i = 0; i <= index; i++) {
-      active = i === index;
-      lesson.steps[i].run(api);
-    }
-    const extra = Object.entries(numbers).filter(([key]) => !used.has(key));
-    if (extra.length) {
-      const lot = labels[0]?.lot || s.groups.core[1];
-      for (const [key, val] of extra) labels.push({ lot, str: key + '  ' + val, tint: 'course2', alpha: 1 });
-    }
-    const anchors = labels.map((t) => t.lot).sort((a, b) => a.x - b.x);
-    const f = view.focus;
-    const left = anchors[0],
-      right = anchors[anchors.length - 1];
-    if (left) f.push(left.x - f[0], right.x - f[0], left.z - f[2], right.z - f[2]);
-    else f.push(0, 0, 0, 0);
-    return { view, labels };
+  // 4. Compile a standalone step into a target snapshot. No actions run against
+  // the previous scene. A seek, reverse step and direct link all agree.
+  function spec(kind) {
+    const d = catalog.buildingTypes.get(kind) ?? (Object.hasOwn(builtins, kind) ? builtins[kind] : null);
+    if (!d) throw RangeError('Unknown CityStage building type: ' + kind);
+    return d;
   }
-
-  // Keep the current interpolated state when interrupted. Only changed lots
-  // participate, and a tag retained by the next step stays in place.
-  const globals = ['crowd', 'core', 'money', 'line', 'flood', 'loop'];
-  function transition(s, lesson, index, numbers) {
-    const target = snapshot(s, lesson, index, numbers);
+  function replaceLot(v, kind, amount = 1, convert = false) {
+    if (kind === 'newbuild' || kind === 'new-build') kind = 'new';
+    if (kind === 'vacant' || kind === 'demolished') {
+      Object.assign(v, {
+        kind,
+        base: 0,
+        alt: 0,
+        occ: 0,
+        rubble: +(kind === 'demolished'),
+        crane: 0,
+        scaffold: 0,
+      });
+      return;
+    }
+    const d = spec(kind),
+      p = clamp(amount);
+    Object.assign(v, {
+      base: 0,
+      alt: clamp(d.height || (d.floors || 4) * 1.21, 0.8, 24) * p,
+      kind,
+      converted: +convert,
+      rubble: 0,
+      occ: p < 1 ? 0 : (d.occupancy ?? 0.73),
+      crane: +(p < 1),
+      scaffold: +(p < 1),
+    });
+  }
+  function snapshot(s, lesson, index, numbers) {
     const step = lesson.steps[index],
-      old = s.step,
-      same = lesson === s.lesson;
+      values = { ...step.numbers, ...numbers },
+      used = new Set();
+    const view = {
+      traffic: 0.74,
+      crowd: 92,
+      loop: 0,
+      effects: [],
+      lots: s.lots.map((l) => {
+        const site = l.kind === 'site';
+        const v = {
+          base: site ? 0.32 : +(l.kind !== 'vacant'),
+          alt: 0,
+          kind: l.kind,
+          converted: 0,
+          grade: l.grade,
+          occ: l.occ,
+          crane: +site,
+          scaffold: +site,
+          stop: 0,
+          gray: 0,
+          label: 0,
+          band: 0,
+          tint: s.p.course,
+          rubble: 0,
+          fence: 0,
+          zone: 0,
+          queue: 0,
+          delay: 0,
+          ghost: 0,
+        };
+        const special = s.special.get(l.n);
+        if (special) replaceLot(v, special.type);
+        return v;
+      }),
+    };
+    const area = select(s, view, step.camera.focus);
+    if (!area.length) throw RangeError('Empty camera focus: ' + step.camera.focus);
+    const choose = (k) => select(s, view, k, area);
+    const labels = [],
+      anchors = [],
+      effects = view.effects;
+    const render = (t) =>
+      String(t ?? '').replace(/\{([\w-]+)\}/g, (m, k) => {
+        used.add(k);
+        return Object.hasOwn(values, k) ? String(values[k]) : m;
+      });
+    function colour(key) {
+      const k = String(key ?? 'course').replace(/^--/, '');
+      return Object.hasOwn(s.p, k) ? s.p[k] : k;
+    }
+    function tag(lot, str, tint = 'course', style = 'tag', meter = null, delay = 0) {
+      if (!str) return;
+      labels.push({ lot, str: render(str), tint: colour(tint), style, meter, delay, alpha: 1 });
+      anchors.push(meter != null ? { ...lot, lift: 5 } : lot);
+    }
+    function fx(kind, key, level, rest) {
+      effects.push({ kind, key: kind + '|' + JSON.stringify(key), level, ...rest });
+    }
+    function point(k) {
+      if (Array.isArray(k) && k.every(Number.isFinite))
+        return { x: k[0], z: k.at(-1), roof: k.length === 3 ? k[1] : 0 };
+      if (k && typeof k === 'object' && 'x' in k) return { x: k.x, z: k.z, roof: k.y || 0 };
+      const lots = choose(k);
+      return lots.length === 1 ? lots[0] : region(lots);
+    }
+    let localPeople = false;
+    for (const [op, key, a, b, c] of step.actions) {
+      if (op === 'trace') {
+        view.loop = clamp(+key, 0, 4);
+        continue;
+      }
+      if (op === 'traffic') {
+        view.traffic = clamp(+key);
+        continue;
+      }
+      if (op === 'meter') {
+        const anchor = point(key),
+          value = clamp(Number(render(a)) || 0);
+        fx(op, [key, c], value, { anchor, tint: colour(c) });
+        tag(anchor, b, c, 'meter', value);
+        continue;
+      }
+      if (op === 'flows') {
+        if (!['money', 'people', 'goods'].includes(b)) throw RangeError('Unknown flow: ' + b);
+        const start = point(key),
+          end = point(a);
+        fx(op, [key, a, b], clamp(c ?? 1), { start, end, what: b });
+        anchors.push(start, end);
+        continue;
+      }
+      const lots = choose(key);
+      if (!lots.length) continue;
+      const patch = (fields) => lots.forEach((l) => Object.assign(view.lots[l.n], fields));
+      const one = lots[Math.floor((lots.length - 1) / 2)];
+      switch (op) {
+        case 'tag':
+        case 'sign':
+        case 'banner': {
+          const str =
+            op === 'tag' && b
+              ? String(a).includes('{')
+                ? String(a).replace('{', b + ' {')
+                : b + ' ' + a
+              : a;
+          const tint = op === 'tag' ? c : op === 'sign' ? 'warn' : 'course2';
+          for (const l of lots) tag(l, str, tint, op, null, view.lots[l.n].delay);
+          break;
+        }
+        case 'highlight':
+          patch({ band: 1, tint: colour(a) });
+          break;
+        case 'lights':
+          patch({ occ: clamp(+a) });
+          break;
+        case 'grey':
+          patch({ gray: clamp(a ?? 1) });
+          break;
+        case 'delay':
+          lots.forEach((l, i) => (view.lots[l.n].delay = clamp(i * a, 0, 0.68)));
+          break;
+        case 'build':
+        case 'convert':
+        case 'demolish':
+          lots.forEach((l) =>
+            replaceLot(view.lots[l.n], op === 'demolish' ? 'demolished' : a, b ?? 1, op === 'convert')
+          );
+          break;
+        case 'stage':
+          patch(a === 0 ? { base: 0, scaffold: 0, crane: 0 } : { base: clamp(a) });
+          break;
+        case 'scaffold':
+          patch({ scaffold: 1 });
+          break;
+        case 'crane':
+          patch({ crane: +(a !== false && a !== 0 && a !== 'off'), stop: +(a === 'stop') });
+          break;
+        case 'ghost':
+          patch({ ghost: 1 });
+          break;
+        case 'queue':
+          patch({ queue: 1 });
+          break;
+        case 'fence':
+          patch({ fence: 1 });
+          tag(one, a, 'warn', 'banner');
+          break;
+        case 'label': {
+          const g = 'ABCDEFG'.indexOf(a);
+          if (g < 0 && a !== 'original') throw RangeError('Energy grades run from A to G');
+          lots.forEach((l) => Object.assign(view.lots[l.n], { label: 1, grade: g < 0 ? l.grade : g }));
+          break;
+        }
+        case 'boundary':
+        case 'water': {
+          const rect = region(lots);
+          if (key === 'polder') {
+            rect.z = -51;
+            rect.d = 12;
+          }
+          if (key === 'station') {
+            rect.x = -38;
+            rect.z = 21;
+            rect.w = 17;
+            rect.d = 7;
+          }
+          fx(op, key, op === 'water' ? clamp(+a, 0, 15) : 1, { rect });
+          if (op === 'boundary') tag(one, a, 'course', 'banner');
+          break;
+        }
+        case 'people':
+        case 'crowd': {
+          if (op === 'people') {
+            if (!localPeople) {
+              view.crowd = 24;
+              localPeople = true;
+            }
+            if (key === 'all') {
+              view.crowd = Math.round(220 * clamp(+a));
+              break;
+            }
+          }
+          const rect = region(lots);
+          if (key === 'polder') rect.z = -51;
+          if (key === 'station') {
+            rect.x = -36;
+            rect.z = 21;
+          }
+          if (key === 'centre') {
+            rect.x = 0;
+            rect.z = -6.38;
+            rect.w = 8;
+            rect.d = 2;
+          }
+          if (key === 'offices') {
+            rect.x = 15;
+            rect.w = 43;
+            rect.z = -21;
+            rect.d = 5;
+          }
+          if (key === 'station') rect.d = 4.4;
+          fx(op, [key, op === 'crowd' ? a : ''], op === 'crowd' ? 1 : clamp(+a), { rect, style: a });
+          break;
+        }
+      }
+    }
+    for (const [key, val] of Object.entries(values))
+      if (!used.has(key))
+        tag(labels[0]?.lot ?? area[Math.floor(area.length / 2)], key + '  ' + val, 'course2');
+    view.focus = cameraFor(s, view, step.camera, area, anchors);
+    return { view, labels, pair: comparison(s, view, step.camera, anchors) };
+  }
+  function pair(old, next, id) {
+    const pool = old.map((o) => ({ ...o, source: o, dest: null }));
+    for (const d of next) {
+      const part = pool.find((o) => !o.dest && id(o) === id(d));
+      if (part) Object.assign(part, d, { dest: d });
+      else pool.push({ ...d, source: null, dest: d });
+    }
+    return pool;
+  }
+  function transition(s, lesson, index, numbers, silent = false) {
+    const target = snapshot(s, lesson, index, numbers);
     const from = s.view,
-      to = target.view;
+      to = target.view,
+      step = lesson.steps[index];
+    const changes = [];
+    for (let n = 0; n < to.lots.length; n++) {
+      const keys = Object.keys(to.lots[n]).filter((k) => from.lots[n][k] !== to.lots[n][k]);
+      if (keys.length) changes.push({ n, keys });
+    }
+    const tags = pair(
+      s.labels.filter((t) => t.alpha > 0.001),
+      target.labels,
+      (t) => [t.lot.x, t.lot.z, t.str, t.tint, t.style].join('|')
+    );
+    const effects = pair(
+      from.effects.filter((o) => o.weight !== 0),
+      to.effects,
+      (o) => o.key
+    );
+    const duration = s.reduced ? 0.21 : clamp(step.duration || (s.lesson === lesson ? 1.95 : 2.28), 1.5, 3);
+    s.flight = null;
+    s.pair = target.pair;
+    s.motion = { from, to, changes, tags, effects, target, silent, duration, elapsed: 0 };
+    s.view = { ...from, effects, focus: from.focus.slice(), lots: from.lots.slice() };
+    for (const { n } of changes) s.view.lots[n] = { ...from.lots[n] };
     s.lesson = lesson;
     s.index = index;
     s.step = step;
     s.numbers = numbers;
-    const changes = [];
-    to.lots.forEach((v, n) => {
-      const keys = Object.keys(v).filter((k) => from.lots[n][k] !== v[k]);
-      if (keys.length) changes.push({ n, keys });
-    });
-    const tags = s.labels.filter((t) => t.alpha > 0.001).map((t) => ({ ...t, initial: t.alpha, end: 0 }));
-    for (const t of target.labels) {
-      const match = tags.find((x) => x.lot === t.lot && x.str === t.str && x.tint === t.tint);
-      if (match) match.end = 1;
-      else tags.push({ ...t, initial: 0, end: 1, alpha: 0 });
-    }
-    const rebuild =
-      lesson.id === 'transformation' && step.id === 'rebuild' && from.lots[s.groups.convert[1].n].base > 0.85;
-    s.motion = {
-      from,
-      to,
-      changes,
-      tags,
-      target,
-      rebuild,
-      elapsed: 0,
-      duration: s.reduced
-        ? 0.22
-        : rebuild
-          ? 2.85
-          : step.id === 'lag'
-            ? 2.8
-            : step.id === 'crash'
-              ? 1.55
-              : same
-                ? 1.92
-                : 2.28,
-    };
-    s.view = { ...from, focus: from.focus.slice(), lots: from.lots.slice() };
-    for (const { n } of changes) s.view.lots[n] = { ...from.lots[n] };
     s.labels = tags;
-    if (s.reduced && old) {
-      for (const canvas of [s.hud, s.renderer.domElement]) {
-        if (!canvas.animate) continue;
-        const alpha = s.mode === 'fullscreen' ? 1 : 0.35;
-        canvas.animate([{ opacity: alpha }, { opacity: 0.02 }, { opacity: alpha }], { duration: 220 });
-      }
-    }
+    if (s.reduced) fade(s);
     s.dirty = true;
     wake(s);
   }
-
+  function fade(s) {
+    const canvas = s.renderer.domElement,
+      alpha = s.mode === 'fullscreen' ? 1 : 0.35;
+    if (canvas.animate)
+      canvas.animate([{ opacity: alpha }, { opacity: 0.02 }, { opacity: alpha }], { duration: 210 });
+  }
+  function focus(selector) {
+    const s = live;
+    if (!s) return;
+    const view = s.motion?.to ?? s.view;
+    const area = select(s, view, selector);
+    if (!area.length) return;
+    const dest = cameraFor(s, view, { focus: selector, zoom: 1, angle: 20 }, area);
+    s.pair = null;
+    s.flight = { from: s.view.focus.slice(), dest, elapsed: 0, duration: s.reduced ? 0.21 : 1.75 };
+    if (s.reduced) fade(s);
+    wake(s);
+  }
+  function interpolateCamera(s, from, to, t) {
+    s.view.focus = to.map((v, i) => mix(from[i], v, t));
+  }
   function advance(s, dt) {
+    let ended = false;
     const m = s.motion;
-    if (!m) return false;
-    s.dirty = true;
-    const { from, to, changes, tags } = m;
-    const u = clamp((m.elapsed += dt) / m.duration),
-      t = s.reduced ? +(u >= 0.5) : ease(u);
-    for (const k of globals) s.view[k] = mix(from[k], to[k], t);
-    for (let i = 0; i < to.focus.length; i++) s.view.focus[i] = mix(from.focus[i], to.focus[i], t);
-    for (const { n, keys } of changes) {
-      const v = s.view.lots[n],
-        a = from.lots[n],
-        b = to.lots[n];
-      let f = t;
-      if (!s.reduced && s.lesson.id === 'rental-sell-off' && s.step.id === 'for-sale')
-        f = ease((u - s.groups.sell.indexOf(s.lots[n]) * 0.16) * 2);
-      for (const k of keys) v[k] = mix(a[k], b[k], f);
-      if (!s.reduced && m.rebuild && n === s.groups.convert[1].n) {
-        v.base = a.base * (1 - ease(u * 3.4));
-        v.rubble = ease(u * 4) * (1 - ease((u - 0.35) * 4));
-        v.build = ease((u - 0.39) / 0.61);
-        v.crane = v.scaffold = ease((u - 0.24) * 5) * (1 - ease((u - 0.82) / 0.18));
-      } else if (a.base === 1 && b.reuse === 1) {
-        // A conversion retains its envelope while the façade is replaced.
-        v.base = +(f < 0.5);
-        v.reuse = 1 - v.base;
-      } else if (a.reuse === 1 && b.base === 1) {
-        v.reuse = +(f < 0.5);
-        v.base = 1 - v.reuse;
+    if (m) {
+      s.dirty = true;
+      const { from, to, changes, tags, effects } = m;
+      const u = clamp((m.elapsed += dt) / m.duration),
+        t = s.reduced ? +(u >= 0.5) : ease(u);
+      for (const k of ['loop', 'crowd', 'traffic']) s.view[k] = mix(from[k], to[k], t);
+      if (!s.flight && !m.manual) interpolateCamera(s, from.focus, to.focus, t);
+      for (const { n, keys } of changes) {
+        const a = from.lots[n],
+          b = to.lots[n],
+          v = s.view.lots[n];
+        const f = s.reduced ? t : ease((u - b.delay) / (1 - b.delay));
+        for (const k of keys) v[k] = typeof b[k] === 'number' ? mix(a[k], b[k], f) : f < 0.5 ? a[k] : b[k];
+        if (!a.band && b.band) v.tint = b.tint;
+        if (!a.alt && b.alt) v.kind = b.kind;
+        if (a.alt && !b.alt) v.kind = a.kind;
+        if (a.base > 0 && b.alt > 0 && b.converted) {
+          // A conversion retains its volume while its façade changes.
+          v.base = f < 0.5 ? a.base : 0;
+          v.alt = f < 0.5 ? 0 : mix(a.base * s.lots[n].h, b.alt, f);
+          v.scaffold = Math.max(v.scaffold, sin(PI * f));
+        } else if (a.base > 0 && b.alt > 0 && !b.converted && s.lots[n].kind !== 'site') {
+          v.base = a.base * (1 - ease(f * 3.1));
+          v.rubble = ease(f * 4) * (1 - ease((f - 0.32) * 4));
+          v.alt = b.alt * ease((f - 0.34) / 0.66);
+          v.crane = Math.max(v.crane, sin(PI * f));
+          v.scaffold = Math.max(v.scaffold, sin(PI * f));
+        }
+      }
+      for (const o of effects) {
+        o.level = mix(o.source?.level ?? 0, o.dest?.level ?? 0, t);
+        o.weight = mix(o.source?.weight ?? (o.source ? 1 : 0), o.dest ? 1 : 0, t);
+      }
+      for (const tag of tags) {
+        const d = tag.delay || 0;
+        tag.alpha = mix(
+          tag.source?.alpha ?? 0,
+          tag.dest ? 1 : 0,
+          s.reduced ? t : tag.dest ? ease(((u - d) / (1 - d) - 0.19) * 2.65) : ease(u * 3.8)
+        );
+        if (tag.meter != null) tag.meter = mix(tag.source?.meter ?? 0, tag.dest?.meter ?? 0, t);
+      }
+      if (u >= 1) {
+        const lens = s.view.focus;
+        s.view = to;
+        if (m.manual || s.flight) s.view.focus = lens;
+        s.labels = m.target.labels;
+        s.motion = null;
+        ended = !m.silent;
       }
     }
-    for (const tag of tags) {
-      const stagger = s.step.id === 'for-sale' ? Math.max(0, s.groups.sell.indexOf(tag.lot)) * 0.15 : 0;
-      tag.alpha = mix(
-        tag.initial,
-        tag.end,
-        s.reduced ? t : tag.end ? ease((u - 0.21 - stagger) * 3.1) : ease(u * 3.8)
-      );
+    if (s.flight) {
+      const f = s.flight,
+        u = clamp((f.elapsed += dt) / f.duration);
+      if (s.motion) s.motion.manual = true;
+      interpolateCamera(s, f.from, f.dest, s.reduced ? +(u >= 0.5) : ease(u));
+      if (u >= 1) s.flight = null;
     }
-    if (u < 1) return false;
-    s.view = to;
-    s.labels = m.target.labels;
-    s.motion = null;
-    return true;
+    return ended;
   }
 
-  // 5. Public API. Import only after a detached context succeeds. A superseded
-  // or failed mount must not alter either the target or the current instance.
+  // 5. Public API and resource lifetime.
+
   function dispose(s) {
     stop(s);
     for (const fn of s.cleanups) fn();
@@ -17630,7 +18224,9 @@ bmd21:{ext:[
     }
   }
 
-  async function mount(el, { mode = 'background' } = {}) {
+  async function mount(el, settings = {}) {
+    const { mode = 'background' } = settings;
+    const options = readOptions(settings);
     const token = ++generation;
     if (!(el instanceof HTMLElement) || !['background', 'fullscreen'].includes(mode)) return false;
     let gl, s;
@@ -17647,9 +18243,9 @@ bmd21:{ext:[
         gl.getExtension('WEBGL_lose_context')?.loseContext();
         return false;
       }
-      s = createCore(el, gl, mode);
+      s = createCore(el, gl, mode, options);
       generate(s);
-      s.lesson = scores[scores.length - 1];
+      s.lesson = ambient();
       s.index = 0;
       s.step = s.lesson.steps[0];
       s.view = snapshot(s, s.lesson, 0, {}).view;
@@ -17688,8 +18284,18 @@ bmd21:{ext:[
 
   window.CityStage = Object.freeze({
     mount,
-    setMode(mode) {
-      if (live && ['background', 'fullscreen'].includes(mode)) setPresentation(live, mode);
+    define,
+    extend,
+    actions,
+    focus,
+    current: () =>
+      live
+        ? { sceneId: live.lesson.id, stepId: live.step.id, index: live.index, quadrant: live.step.quadrant }
+        : null,
+    setMode(mode, settings = {}) {
+      if (!live || !['background', 'fullscreen'].includes(mode)) return;
+      live.options = readOptions({ ...live.options, ...settings });
+      setPresentation(live, mode);
     },
     play,
     next: () => move(1),
@@ -17705,7 +18311,9 @@ bmd21:{ext:[
       listeners.add(callback);
       return () => listeners.delete(callback);
     },
-    idle: () => play('idle'),
+    idle: () => {
+      if (live) transition(live, ambient(), 0, {});
+    },
     destroy() {
       generation++;
       if (live) dispose(live);
@@ -17714,6 +18322,1514 @@ bmd21:{ext:[
     },
   });
 })();
+
+/* Real Estate Economics · Utrecht study pack. Load after citystage.js.
+   All prices, policy scenarios and rates are classroom examples. */
+(function (C) {
+  'use strict';
+  if (!C) throw Error('Load citystage.js before scenes-re.js');
+  const {
+    highlight,
+    tag,
+    sign,
+    lights,
+    people,
+    traffic,
+    crane,
+    build,
+    demolish,
+    convert,
+    fence,
+    flows,
+    water,
+    label,
+    boundary,
+    meter,
+    ghost,
+    crowd,
+    banner,
+    scaffold,
+    grey,
+    queue,
+    trace,
+    delay,
+    stage,
+  } = C.actions;
+  function flatten(list) {
+    return list.flatMap((a) => (Array.isArray(a[0]) ? flatten(a) : [a]));
+  }
+  function scene(id, title, ...steps) {
+    if (id === 'mppc')
+      for (const cue of steps)
+        cue.camera.compare = [
+          { focus: 'canalWest', title: 'Stad A · responsive', angle: 23, zoom: 0.85 },
+          { focus: 'canalEast', title: 'Stad B · constrained', angle: 11, zoom: 0.85 },
+        ];
+    C.define({ id, title, steps });
+  }
+  function step(id, label, quadrant, focus, actions, numbers = {}, zoom = 1, angle = 19, duration = 2.1) {
+    return {
+      id,
+      label,
+      quadrant,
+      camera: { focus, zoom, angle },
+      actions: flatten(actions),
+      numbers,
+      duration,
+    };
+  }
+  C.extend({
+    buildingTypes: {
+      transformer: { floors: 1, height: 2.1, colour: '#4d645e', trim: '#f9ba50', occupancy: 0.2 },
+      civic: { floors: 4, roof: 'civic', colour: '#965344', trim: '#eeddb8' },
+      midrise: { floors: 5, colour: '#bd9177', trim: '#b3c9ce' },
+      affordable: { floors: 4, colour: '#58887d', trim: '#9ad8bf' },
+      market: { floors: 7, colour: '#785e57', trim: '#edc193' },
+    },
+    landmarks: { gemeentehuis: { lot: 'lot:6:4', type: 'civic' } },
+    districts: {
+      centralBusiness: { bounds: [7, 3, 12, 4] },
+      downturn: { lots: ['known', 'surprise'] },
+      westPlan: { lots: ['lot:1:3', 'lot:2:3', 'lot:3:3', 'lot:1:4', 'lot:2:4', 'lot:3:4'] },
+      west: { bounds: [0, 2, 4, 4] },
+      rental: { selector: 'homes' },
+      eastSite: { lots: ['plan#3', 'lot:4:3'] },
+      canalWest: { bounds: [3, 5, 6, 6] },
+      canalEast: { bounds: [9, 5, 12, 6] },
+      twinCities: { bounds: [3, 5, 12, 6] },
+      suburban: { bounds: [1, 0, 5, 1] },
+      grid: { lots: ['lot:1:2'] },
+      meadow: { bounds: [1, 0, 4, 0] },
+      amstel: { lots: ['plan#0', 'plan#1', 'plan#2', 'plan#3', 'lot:4:3'] },
+      comparables: { lots: ['front#0', 'front#3', 'front#5'] },
+      cityCore: { bounds: [4, 4, 11, 5] },
+      portfolio: { bounds: [7, 2, 13, 4] },
+      landChain: { bounds: [1, 3, 6, 4] },
+      housingSite: { bounds: [1, 1, 4, 4] },
+      supply: { bounds: [1, 3, 5, 4] },
+      southShops: { bounds: [4, 5, 12, 5] },
+      eastBank: { bounds: [10, 5, 14, 6] },
+      investors: { bounds: [7, 0, 12, 3] },
+      shopEdges: { lots: ['fringe#0', 'fringe#1', 'fringe#4', 'fringe#5'] },
+    },
+  });
+  const hot = (sel) => highlight(sel, 'warn'),
+    fresh = (sel) => highlight(sel, 'good');
+  const up = (sel, str) => tag(sel, str, '▲', 'warn'),
+    fall = (sel, str) => tag(sel, str, '▼', 'course');
+  const gain = (sel, str) => tag(sel, str, '▲', 'good');
+  const vacancy = (sel) => sign(sel, 'TE HUUR / FOR RENT');
+  const full = [
+    lights('offices', 0.99),
+    hot('offices'),
+    people('offices', 0.9),
+    people('shopping', 0.98),
+    traffic(0.98),
+  ];
+  const empty = [lights('offices', 0.055), highlight('offices'), people('offices', 0.05), traffic(0.39)];
+  const starts = [build('plots', 'new', 0.4), fresh('plots')];
+  const built = [build('plots', 'new'), fresh('plots')];
+  const paused = [crane('starts', 'stop'), hot('starts')];
+  const closed = [
+    label('offices', 'original'),
+    grey('inefficient', 1),
+    lights('inefficient', 0),
+    lights('green', 0.9),
+  ];
+  const few = [people('shopping', 0.32), lights('fringe', 0.38), lights('core', 1), fresh('core')];
+  const shut = [grey('fringe', 0.95), lights('fringe', 0), highlight('fringe')];
+  const flood = [boundary('known', 'Mapped risk zone'), highlight('known'), hot('surprise')];
+  const lull = [crane('starts', false), highlight('starts')];
+  const stop = [stage('plots', 0), crane('starts', false)];
+  const hold = [fence('plan', ''), ghost('plan')];
+  const recovery = [lights('front', 0.95), hot('front'), people('offices', 0.86)];
+  const refit = [convert('convert#0', 'apartment'), fresh('convert#0')];
+  const vacant = [lights('convert', 0), grey('convert', 0.85), highlight('convert')];
+  const infill = [...refit, build('convert#1', 'new'), fresh('convert#1')];
+  const line = [boundary('westPlan', 'Plan boundary'), queue('plan'), crane('starts', 'stop')];
+  const market = [people('core', 0.92), people('fringe', 0.12)];
+  const sale = [delay('sell', 0.155), hot('sell')];
+  const sold = [lights('sell', 0.85), highlight('keep')];
+  const stock = [...built, lights('plots', 0.39)];
+  const over = [...built, lights('plots', 0.19), lights('offices', 0.25), highlight('front')];
+
+  // The original catalogue retains all identifiers, labels and navigation order.
+  scene(
+    'q4-demand-up',
+    'Demand for space rises',
+    step(
+      'arrivals',
+      'More households and firms fill space. Rents rise.',
+      1,
+      'centralBusiness',
+      [full, up('front#1', 'Rent {rent}'), up('front#4', 'Occupied {occupancy}')],
+      { rent: '€250/m²', occupancy: '98%' },
+      0.88
+    ),
+    step(
+      'values',
+      'Higher rent lifts asset prices at the same cap rate.',
+      2,
+      'offices',
+      [full, up('front#1', 'Price {price}'), tag('front#5', 'Cap rate  {yield}')],
+      { price: '€5,000/m²', yield: '5%' }
+    ),
+    step(
+      'starts',
+      'Higher values make new construction viable.',
+      3,
+      'newbuild',
+      [full, starts, gain('plan#1', 'Starts {starts}')],
+      { starts: '8 sites' }
+    ),
+    step(
+      'delivery',
+      'Completed buildings increase the available stock.',
+      4,
+      'newbuild',
+      [full, built, gain('plan#2', 'Stock {stock}')],
+      { stock: '+8 buildings' }
+    ),
+    step(
+      'settle',
+      'Rents ease back towards replacement cost.',
+      1,
+      'centralBusiness',
+      [
+        build('plots', 'new'),
+        lights('offices', 0.84),
+        fresh('front'),
+        tag('front#2', 'Rent {rent}', '▼', 'good'),
+      ],
+      { rent: '€218/m²' }
+    )
+  );
+  scene(
+    'q4-demand-down',
+    'Telework reduces office demand',
+    step(
+      'telework',
+      'Offices empty as firms take less space. Rents fall.',
+      1,
+      'offices',
+      [empty, vacancy('front#1'), fall('front#4', 'Rent {rent}'), sign('front#6', 'TE HUUR')],
+      { rent: '€155/m²' }
+    ),
+    step(
+      'markdown',
+      'Lower office rents reduce asset values.',
+      2,
+      'offices',
+      [empty, fall('front#2', 'Value {price}'), sign('front#5', 'FOR RENT')],
+      { price: '€3,100/m²' }
+    ),
+    step(
+      'retreat',
+      'Developers cancel starts and remove cranes.',
+      3,
+      'newbuild',
+      [empty, lull, fall('starts#1', 'Starts {starts}')],
+      { starts: '0' }
+    ),
+    step(
+      'sticky-stock',
+      'Stock barely shrinks. Vacant offices remain.',
+      4,
+      'offices',
+      [
+        empty,
+        lull,
+        grey('front', 0.56),
+        stage('offices', 0.998),
+        sign('front#0', 'TE HUUR'),
+        up('front#3', 'Vacancy {vacancy}'),
+        tag('front#6', 'Stock {stock}'),
+      ],
+      { vacancy: '29%', stock: '−0.2%' }
+    )
+  );
+  scene(
+    'capital-qe',
+    'Bond purchases and real estate prices',
+    step(
+      'bids',
+      'QE lowers cap rates. Investors bid up prices.',
+      2,
+      'offices',
+      [
+        hot('front'),
+        flows('bank', 'front#1', 'money', 0.73),
+        flows('bank', 'front#5', 'money', 1),
+        banner('bank', 'Central bank · QE'),
+        fall('front#3', 'Cap rate {yield}'),
+        up('front#6', 'Price {price}'),
+      ],
+      { yield: '4%', price: '€5,500/m²' }
+    ),
+    step(
+      'pipeline',
+      'Cheaper capital brings more projects forward.',
+      3,
+      'newbuild',
+      [starts, gain('plan#1', 'Starts {starts}')],
+      { starts: '8 sites' }
+    ),
+    step(
+      'expansion',
+      'New supply arrives while demand stays flat.',
+      4,
+      'newbuild',
+      [stock, gain('plan#3', 'Stock {stock}')],
+      { stock: '+8 buildings' }
+    ),
+    step(
+      'oversupply',
+      'Extra space raises vacancy and pushes rents down.',
+      1,
+      'offices',
+      [over, up('front#1', 'Vacancy {vacancy}'), fall('front#4', 'Rent {rent}'), sign('front#6', 'TE HUUR')],
+      { vacancy: '18%', rent: '€182/m²' }
+    )
+  );
+  scene(
+    'costs-up',
+    'Construction costs rise',
+    step(
+      'pause',
+      'Higher costs stop cranes and deter new starts.',
+      3,
+      'newbuild',
+      [paused, up('starts#1', 'Cost {cost}'), fall('plan#3', 'Starts {starts}')],
+      { cost: '+22%', starts: '0' }
+    ),
+    step(
+      'withdrawals',
+      'Old buildings leave the stock faster than delivery.',
+      4,
+      'west',
+      [paused, demolish('obsolete'), fall('obsolete#2', 'Stock {stock}')],
+      { stock: '−7 buildings' },
+      0.85
+    ),
+    step(
+      'scarcity',
+      'Scarcer space commands higher rents.',
+      1,
+      'offices',
+      [paused, demolish('obsolete'), recovery, up('front#3', 'Rent {rent}')],
+      { rent: '€260/m²' }
+    ),
+    step(
+      'repricing',
+      'Rising rents lift the value of standing buildings.',
+      2,
+      'offices',
+      [paused, demolish('obsolete'), recovery, up('front#3', 'Value {price}')],
+      { price: '€5,200/m²' }
+    )
+  );
+  scene(
+    'energy-label',
+    'A minimum energy label for offices',
+    step('closure', 'D–G offices close. Only A–C space stays in use.', 4, 'offices', [
+      closed,
+      sign('front#1', 'F · Closed'),
+      sign('front#2', 'G · Closed'),
+      sign('front#4', 'E · Closed'),
+      sign('front#6', 'D · Closed'),
+    ]),
+    step(
+      'compliant',
+      'Tenants compete for A–C offices. Rents rise.',
+      1,
+      'offices',
+      [closed, lights('green', 1), gain('green#0', 'A · Rent {rent}'), gain('green#1', 'C · Rent {rentC}')],
+      { rent: '€270/m²', rentC: '€248/m²' }
+    ),
+    step(
+      'spread',
+      'Values reflect a green premium and a brown discount.',
+      2,
+      'offices',
+      [
+        closed,
+        gain('green#1', 'C · Premium {premium}'),
+        tag('brown#3', 'D · Discount {discount}', '▼', 'warn'),
+      ],
+      { premium: '+12%', discount: '−26%' }
+    ),
+    step('retrofit', 'Retrofitting begins and new efficient offices rise.', 3, 'offices', [
+      closed,
+      scaffold('brown'),
+      grey('brown', 0.4),
+      label('brown', 'B'),
+      build('convert', 'office'),
+      grey('convert', 0),
+      label('convert', 'A'),
+      crane('convert', true),
+      tag('brown#1', 'Retrofit → B', '', 'good'),
+      tag('convert#1', 'New · A', '', 'good'),
+    ])
+  );
+  scene(
+    'zoning-inelastic',
+    'Strict zoning and slow permits',
+    step(
+      'pressure',
+      'Demand rises against supply elasticity of 0.10.',
+      1,
+      'centralBusiness',
+      [full, up('front#1', 'Rent {rent}'), tag('front#4', 'Elasticity {elasticity}')],
+      { rent: '+24%', elasticity: '0.10' }
+    ),
+    step(
+      'permits',
+      'The plan boundary blocks starts. Permits queue.',
+      3,
+      'newbuild',
+      [full, line, ghost('eastSite'), tag('plan#1', 'Permits · {permits}'), sign('plan#3', 'Outside plan')],
+      { permits: '4 waiting' }
+    ),
+    step(
+      'limited',
+      'Only one site opens. Stock hardly grows.',
+      4,
+      'newbuild',
+      [
+        full,
+        line,
+        build('starts#0', 'new'),
+        fresh('starts#0'),
+        gain('starts#0', 'Stock {stock}'),
+        sign('plan#3', 'Blocked'),
+      ],
+      { stock: '+1 building' }
+    ),
+    step(
+      'gap',
+      'Prices climb far above construction cost.',
+      2,
+      'offices',
+      [
+        full,
+        boundary('westPlan', ''),
+        build('starts#0', 'new'),
+        meter('front#1', 0.94, 'Price ▲ {price}', 'warn'),
+        meter('front#5', 0.47, 'Cost {cost}'),
+      ],
+      { price: '€6,800/m²', cost: '€3,400/m²' }
+    )
+  );
+  scene(
+    'stalled-sites',
+    'Why zoned land can stay empty',
+    step(
+      'zoned',
+      'Zoning allows homes, but plots are still empty.',
+      3,
+      'newbuild',
+      [stop, ghost('plan'), boundary('plan', 'Zoned · {capacity}')],
+      { capacity: '4 plots' }
+    ),
+    step('barriers', 'Protected species and site problems delay work.', 3, 'newbuild', [
+      stop,
+      hold,
+      sign('plan#0', 'Protected habitat'),
+      sign('plan#3', 'Site remediation'),
+    ]),
+    step(
+      'overpaid',
+      'Land price exceeds residual value. The developer waits.',
+      2,
+      'newbuild',
+      [stop, hold, sign('plan#1', 'LP {landPrice} > LV {landValue}')],
+      { landPrice: '€1.2m', landValue: '€0.9m' }
+    ),
+    step('release', 'Owners bank land and release one plot at a time.', 3, 'newbuild', [
+      stop,
+      build('plan#0', 'new', 0.42),
+      fresh('plan#0'),
+      fence(['plan#1', 'plan#2', 'plan#3'], 'Banked · 3'),
+      tag('plan#0', 'Released · 1', '', 'good'),
+    ])
+  );
+  scene(
+    'hysteresis',
+    'The lasting effects of a crisis',
+    step(
+      'crash',
+      'Prices fall and cranes leave quickly.',
+      2,
+      'newbuild',
+      [lull, empty, fall('starts#1', 'Price {price}'), fall('plan#3', 'Starts {starts}')],
+      { price: '−32%', starts: '0' },
+      1,
+      19,
+      1.55
+    ),
+    step(
+      'recovery',
+      'Prices recover before the construction workforce.',
+      2,
+      'offices',
+      [lull, recovery, up('front#3', 'Price {price}')],
+      { price: '€4,800/m²' }
+    ),
+    step(
+      'lag',
+      'With workers gone, construction restarts slowly.',
+      3,
+      'newbuild',
+      [
+        lull,
+        recovery,
+        build('starts#0', 'new', 0.49),
+        tag('starts#0', 'Restart · 1 crew', '', 'good'),
+        sign('plan#3', 'Workers needed'),
+      ],
+      {},
+      1,
+      19,
+      2.85
+    ),
+    step(
+      'shortage',
+      'A lasting shortage keeps rents high.',
+      1,
+      'centralBusiness',
+      [lull, recovery, build('starts#0', 'new', 0.49), up('front#2', 'Rent {rent}')],
+      { rent: '€275/m²' }
+    )
+  );
+  scene(
+    'transformation',
+    'From offices to homes',
+    step('empty', 'Vacant offices earn little rental income.', 1, 'convert', [
+      vacant,
+      vacancy('convert#0'),
+      tag('convert#1', 'Vacant'),
+    ]),
+    step(
+      'convert',
+      'Housing value covers office value plus conversion cost.',
+      2,
+      'convert',
+      [
+        refit,
+        scaffold('convert#0'),
+        lights('convert', 0),
+        tag('convert#0', 'Home {home} ≥ office {office} + cost {cost}', '', 'good'),
+        tag('convert#1', 'Alternative site'),
+      ],
+      { home: '€4k', office: '€2.5k', cost: '€1k' }
+    ),
+    step(
+      'rebuild',
+      'The second site is demolished and rebuilt.',
+      3,
+      'convert',
+      [
+        infill,
+        lights('convert', 0),
+        tag('convert#0', 'Converted', '', 'good'),
+        banner('convert#1', 'Demolish + rebuild'),
+      ],
+      {},
+      1,
+      19,
+      2.85
+    ),
+    step(
+      'move-in',
+      'Residents move into both buildings.',
+      4,
+      'convert',
+      [
+        infill,
+        lights('convert', 0.98),
+        people('convert', 0.76),
+        gain('convert#0', 'Residents {residents}'),
+        gain('convert#1', 'Occupied {occupancy}'),
+      ],
+      { residents: '+48', occupancy: '98%' }
+    )
+  );
+  scene(
+    'retail-agglomeration',
+    'The shopping street',
+    step('footfall', 'Shoppers cluster in the core. Edges are quieter.', 1, 'shopping', [
+      few,
+      market,
+      tag('core#1', 'Busy core', '', 'good'),
+      tag('fringe#3', 'Quiet edge'),
+    ]),
+    step('online', 'Online shopping grows. Edge shops close first.', 1, 'shopping', [
+      few,
+      shut,
+      people('core', 0.74),
+      sign('fringe#2', 'TE HUUR'),
+      sign('fringe#4', 'Closed'),
+    ]),
+    step('adapt', 'The core survives. Edge shops become homes.', 4, 'shopping', [
+      market,
+      convert('fringe', 'apartment'),
+      fresh('fringe'),
+      tag('core#1', 'Retail cluster', '', 'good'),
+      tag('fringe#4', 'New homes', '', 'good'),
+    ])
+  );
+  scene(
+    'rental-sell-off',
+    'Rental homes for sale',
+    step('for-sale', 'Investors list rental homes one by one.', 2, 'rental', [sale, sign('sell', 'TE KOOP')]),
+    step(
+      'tenure',
+      'Sales to owner-occupiers shrink the rental stock.',
+      4,
+      'rental',
+      [sold, tag('sell#0', 'Sold'), fall('keep#2', 'Rentals {stock}')],
+      { stock: '−4' }
+    ),
+    step(
+      'remaining',
+      'Rents rise on the remaining rental homes.',
+      1,
+      'rental',
+      [sold, lights('keep', 1), hot('keep'), up('keep#1', 'Rent {rent}'), up('keep#3', 'Rent {change}')],
+      { rent: '€1,420/mo', change: '+12%' }
+    )
+  );
+  scene(
+    'flood-shock',
+    'A flood reveals climate risk',
+    step('inundation', 'Floodwater spreads beyond the mapped risk zone.', 4, 'downturn', [
+      flood,
+      water('downturn', 1.52),
+      sign('surprise#0', 'Outside zone'),
+    ]),
+    step(
+      'new-news',
+      'Prices fall most where flooding was unexpected.',
+      2,
+      'downturn',
+      [
+        flood,
+        water('downturn', 1.52),
+        fall('known#0', 'Mapped {inside}'),
+        tag('surprise#1', 'Unexpected {outside}', '▼', 'warn'),
+      ],
+      { inside: '−4%', outside: '−16%' }
+    ),
+    step(
+      'risk',
+      'A risk premium raises cap rates and occupancy falls.',
+      2,
+      'downturn',
+      [
+        flood,
+        water('downturn', 0.33),
+        lights('surprise', 0.07),
+        grey('surprise', 0.6),
+        lights('known', 0.38),
+        up('surprise#0', 'Cap rate {yield}'),
+        fall('known#1', 'Occupied {occupancy}'),
+      ],
+      { yield: '6.2%', occupancy: '78%' }
+    )
+  );
+  scene(
+    'market-clearing',
+    'Long-run equilibrium',
+    step(
+      'rent',
+      'Demand matches the space available at this rent.',
+      1,
+      'centre',
+      [trace(1), tag('core#2', 'Rent {rent}')],
+      { rent: '€200/m²' }
+    ),
+    step(
+      'capitalise',
+      'Capitalised rent determines the asset price.',
+      2,
+      'centre',
+      [trace(2), tag('front#1', '{rent} ÷ {yield} = {price}')],
+      { rent: '€200', yield: '5%', price: '€4,000' }
+    ),
+    step('replace', 'Construction just replaces withdrawals.', 3, 'centre', [
+      trace(3),
+      tag('core#0', 'Build = withdrawals', '', 'good'),
+    ]),
+    step(
+      'balance',
+      'Net stock change is zero. The 4Q rectangle closes.',
+      4,
+      'centre',
+      [trace(4), tag('core#2', 'Δ stock = {net}', '', 'good')],
+      { net: '0' }
+    )
+  );
+  scene('idle', 'December evening', step('evening', 'Evening on the canal', null, 'centre', [], {}, 1, 23));
+
+  // New lessons. Reuse action lists explicitly so every step remains independently seekable.
+  const owner = 'front#3',
+    investor = 'front#2',
+    asset = 'front#4';
+  const visit = [crowd(owner, 'meeting'), highlight(owner)];
+  const thin = [grey('homes', 0.52), lights('homes', 0.6), fresh('homes#2')];
+  const surge = [people('core', 1), hot('homes'), lights('homes', 1), traffic(0.98)];
+  const boom = [hot('plots'), build('plots', 'midrise', 0.46), crane('plots', true)];
+  const bust = [
+    build('plots', 'midrise'),
+    lights('plots', 0.09),
+    grey('plots', 0.63),
+    people('newbuild', 0.07),
+  ];
+  const debt = [
+    meter('front#1', 0.3, 'Equity · {equity}', 'good'),
+    meter('front#3', 0.7, 'Debt · {debt}', 'course2'),
+  ];
+  const priceBase = { equity: 30, debt: 70, price: 100 };
+  const mkt = [fresh('comparables'), flows(investor, owner, 'money', 0.54)];
+  const rented = [highlight('homes'), lights('homes', 0.94)];
+  const plan = [stop, ghost('amstel'), boundary('amstel', 'Amsterdam · erfpacht')];
+  const power = [
+    stop,
+    build('grid', 'transformer'),
+    hot('grid'),
+    fence('plan', 'Netcongestie'),
+    ghost('plan'),
+  ];
+  const retailEmpty = [lights('shopEdges', 0), grey('shopEdges', 0.89), people('core', 0.83)];
+  const emptyPair = ['fringe#0', 'fringe#5'];
+  const priceCost = [
+    meter('canalWest#1', 0.52, 'A · cost {cost}'),
+    meter('canalWest#2', 0.55, 'A · price {low}', 'good'),
+    meter('canalEast#0', 0.52, 'B · cost {cost}'),
+    meter('canalEast#1', 0.96, 'B · price {high}', 'warn'),
+  ];
+  const mppcValues = { cost: '€260k', low: '€275k', high: '€480k' };
+  const giant = [banner('plan#1', 'Delta Bouw · merged group'), highlight('plots', 'course2')];
+  const land = [stage('plots', 0), crane('starts', false), ghost('plan'), boundary('plan', 'Bouwgrond')];
+  const residual = [
+    meter('plan#0', 1, 'Home {price}', 'good'),
+    meter('plan#1', 0.7, 'Build {cost}'),
+    meter('plan#2', 0.3, 'Land {residual}', 'course2'),
+  ];
+  const landValues = { price: '€400k', cost: '€280k', residual: '€120k' };
+
+  scene(
+    'special-good',
+    'Why real estate is a special good',
+    step('fixed', 'A canal house stays put for generations. Its location goes with it.', 4, 'canalWest', [
+      fresh('homes#1'),
+      banner('homes#1', 'Oudegracht · 1890'),
+      people('canalWest', 0.48),
+      traffic(0.32),
+    ]),
+    step(
+      'asset',
+      'Owners trade the right to future rents while the building stays put.',
+      2,
+      'canalWest',
+      [
+        flows('core#0', 'homes#1', 'money', 0.74),
+        tag('homes#1', 'Annual rent {rent}'),
+        tag('core#0', 'Buyer · {price}'),
+      ],
+      { rent: '€18,000', price: '€360,000' }
+    ),
+    step(
+      'thin',
+      'Only one similar sale is visible. A valuer estimates the rest.',
+      2,
+      'rental',
+      [
+        thin,
+        crowd('homes#2', 'meeting'),
+        banner('homes#2', 'Taxateur · 1 sale'),
+        tag('homes#5', 'Estimate {price}'),
+      ],
+      { price: '€355,000' }
+    ),
+    step(
+      'slow',
+      'More households arrive before builders can add homes.',
+      1,
+      'rental',
+      [surge, ghost('homes#3'), up('homes#1', 'Rent {rent}'), tag('homes#5', 'Stock {stock}')],
+      { rent: '+9%', stock: 'unchanged' }
+    )
+  );
+
+  scene(
+    'segmentation',
+    'Local rents and global capital',
+    step(
+      'submarkets',
+      'Office, housing and retail tenants bid in different submarkets.',
+      1,
+      'centralBusiness',
+      [
+        highlight(owner),
+        hot('core#2'),
+        fresh('homes#4'),
+        tag(owner, 'Office {office}'),
+        tag('core#2', 'Retail {shop}', '', 'warn'),
+        tag('homes#4', 'Home {home}', '', 'good'),
+      ],
+      { office: '€240/m²/yr', shop: '€420/m²/yr', home: '€195/m²/yr' },
+      0.71
+    ),
+    step(
+      'local',
+      'Station commuters bid for nearby homes. The canal market changes little.',
+      1,
+      'station',
+      [
+        people('station', 0.93),
+        traffic(0.89),
+        hot('station'),
+        up('station#1', 'Station {rent}'),
+        tag('homes#1', 'Canal {change}'),
+      ],
+      { rent: '+8%', change: '+1%' },
+      0.86
+    ),
+    step(
+      'global',
+      'A foreign fund and a Dutch bank compete for the same Utrecht office.',
+      2,
+      'investors',
+      [
+        flows('lot:10:0', owner, 'money', 1),
+        flows('bank', owner, 'money', 0.66),
+        banner('lot:10:0', 'Foreign fund'),
+        tag('bank', 'Dutch bank'),
+        up(owner, 'Bid {price}'),
+      ],
+      { price: '€8.2m' },
+      0.81
+    )
+  );
+
+  scene(
+    'kinked-supply',
+    'The asymmetry of supply',
+    step(
+      'upswing',
+      'Demand rises against fixed short-run stock. Rent jumps.',
+      1,
+      'rental',
+      [surge, up('homes#2', 'Rent {rent}'), tag('homes#5', 'Replacement rent {cost}')],
+      { rent: '€1,500', cost: '€1,200' }
+    ),
+    step(
+      'delivery',
+      'Construction adds units until rent returns to replacement cost.',
+      4,
+      'newbuild',
+      [built, people('newbuild', 0.7), gain('plan#0', 'Homes {stock}'), fall('plan#3', 'Rent {rent}')],
+      { stock: '+80', rent: '€1,200' }
+    ),
+    step(
+      'downswing',
+      'Demand falls. Rents crash below replacement cost.',
+      1,
+      'newbuild',
+      [
+        built,
+        lights('plots', 0.13),
+        people('newbuild', 0.05),
+        fall('plan#0', 'Rent {rent}'),
+        vacancy('plan#2'),
+      ],
+      { rent: '€830' }
+    ),
+    step(
+      'kink',
+      'No new starts, yet the completed homes stay in place.',
+      4,
+      'newbuild',
+      [
+        built,
+        lights('plots', 0.13),
+        grey('plots', 0.64),
+        vacancy('plan#2'),
+        tag('plan#0', 'Stock {stock}'),
+        tag('plan#3', 'Starts {starts}'),
+      ],
+      { stock: 'unchanged', starts: 0 }
+    )
+  );
+
+  scene(
+    'boom-bust',
+    'Forecasts and the construction cycle',
+    step(
+      'expectations',
+      'Developers extrapolate rising prices into next year.',
+      2,
+      'offices',
+      [recovery, up(owner, 'Today {price}'), up('front#6', 'Forecast {forecast}')],
+      { price: '€400k', forecast: '€460k' }
+    ),
+    step(
+      'reinforce',
+      'Rising bids attract more capital. The boom reinforces itself.',
+      2,
+      'centralBusiness',
+      [
+        recovery,
+        flows('bank', owner, 'money', 1),
+        flows(owner, investor, 'money', 0.82),
+        banner(investor, 'Positive feedback'),
+        up(owner, 'Bids {price}'),
+      ],
+      { price: '+15%' }
+    ),
+    step(
+      'rush',
+      'Builders all respond to the same signal. Delivery takes years.',
+      3,
+      'newbuild',
+      [boom, traffic(1), gain('plan#1', 'Pipeline {starts}'), banner('plan#3', 'Two-year lag')],
+      { starts: '8 projects' }
+    ),
+    step(
+      'late',
+      'The pipeline opens after demand has cooled. Vacancy rises.',
+      4,
+      'newbuild',
+      [bust, up('plan#1', 'Vacancy {vacancy}'), vacancy('plan#3')],
+      { vacancy: '21%' },
+      1,
+      19,
+      2.85
+    ),
+    step(
+      'correction',
+      'Excess stock brings prices and starts down. This is negative feedback.',
+      2,
+      'newbuild',
+      [bust, fall('plan#0', 'Price {price}'), banner('plan#3', 'Negative feedback')],
+      { price: '€330k' }
+    )
+  );
+
+  scene(
+    'interest-up',
+    'Interest rates and property values',
+    step(
+      'baseline',
+      'The office earns €200 per m². At 4%, its capital value is €5,000.',
+      2,
+      'centralBusiness',
+      [
+        highlight(owner),
+        tag(owner, 'NOI {rent}'),
+        tag('bank', 'Cap {yield}'),
+        meter(investor, 0.96, 'Value {price}', 'good'),
+      ],
+      { rent: '€200', yield: '4%', price: '€5,000' }
+    ),
+    step(
+      'reprice',
+      'The cap rate rises to 5%. The same income now buys less value.',
+      2,
+      'centralBusiness',
+      [
+        highlight(owner),
+        tag(owner, 'NOI {rent}'),
+        up('bank', 'Cap {yield}'),
+        meter(investor, 0.768, 'Value ▼ {price}', 'warn'),
+      ],
+      { rent: '€200', yield: '5%', price: '€4,000' }
+    ),
+    step(
+      'halt',
+      'Selling prices fall below delivery cost. New starts stop.',
+      3,
+      'newbuild',
+      [paused, meter('plan#0', 0.8, 'Price {price}'), meter('plan#2', 0.87, 'Cost {cost}', 'warn')],
+      { price: '€4,000', cost: '€4,350' }
+    ),
+    step(
+      'tight',
+      'With fewer completions, occupancy and rent rise later.',
+      1,
+      'offices',
+      [paused, recovery, up(owner, 'Rent {rent}'), up('front#6', 'Occupancy {occupancy}')],
+      { rent: '€225', occupancy: '97%' }
+    )
+  );
+
+  scene(
+    'valuation',
+    'Three ways to value an office',
+    step(
+      'visit',
+      'A valuer inspects a Utrecht office and checks its rent roll.',
+      1,
+      'centralBusiness',
+      [
+        visit,
+        flows('bank', owner, 'people', 0.42),
+        banner(owner, 'Taxateur'),
+        tag(investor, 'Gross rent {rent}'),
+      ],
+      { rent: '€300k/yr' }
+    ),
+    step(
+      'income',
+      'Subtract operating expenses, then divide net operating income by the cap rate.',
+      2,
+      'centralBusiness',
+      [
+        visit,
+        tag('bank', 'Costs {expenses}'),
+        tag(owner, 'NOI {noi} ÷ {yield}'),
+        meter(investor, 0.8, 'Income {price}', 'good'),
+      ],
+      { expenses: '€60k', noi: '€240k', yield: '5%', price: '€4.8m' }
+    ),
+    step(
+      'sales',
+      'Three nearby transactions bracket the income estimate.',
+      2,
+      'offices',
+      [mkt, tag('front#0', 'Sale A {a}'), tag('front#3', 'Sale B {b}'), tag('front#5', 'Sale C {c}')],
+      { a: '€4.6m', b: '€4.8m', c: '€5.0m' }
+    ),
+    step(
+      'cost',
+      'Rebuild cost less depreciation plus land gives €4.7 million.',
+      2,
+      'offices',
+      [
+        visit,
+        meter('front#1', 0.84, 'Rebuild {cost}'),
+        meter('front#3', 0.14, '− Wear {wear}', 'warn'),
+        meter('front#5', 0.24, '+ Land {land}', 'good'),
+      ],
+      { cost: '€4.2m', wear: '€0.7m', land: '€1.2m' }
+    ),
+    step(
+      'report',
+      'The report gives most weight to income and comparable sales.',
+      2,
+      'centralBusiness',
+      [
+        visit,
+        banner(owner, 'Taxatierapport'),
+        meter(investor, 0.8, 'Opinion {price}', 'good'),
+        tag('bank', 'Cost check {cost}'),
+      ],
+      { price: '€4.8m', cost: '€4.7m' }
+    )
+  );
+
+  const assetLines = [
+    flows(investor, 'front#0', 'money', 0.46),
+    flows(investor, 'front#3', 'money', 0.5),
+    flows(investor, 'bank', 'money', 0.54),
+    flows(investor, 'front#5', 'money', 0.61),
+  ];
+  scene(
+    'four-asset-markets',
+    'Four routes into real estate',
+    step('equity', 'The fund buys buildings directly and REIT shares on an exchange.', 2, 'offices', [
+      banner(investor, 'Investor'),
+      assetLines[0],
+      assetLines[1],
+      tag('front#0', 'Private equity · buildings'),
+      tag('front#3', 'Public equity · REITs'),
+    ]),
+    step('debt', 'It also buys private bank loans and publicly traded bonds.', 2, 'offices', [
+      banner(investor, 'Investor'),
+      assetLines[2],
+      assetLines[3],
+      tag('bank', 'Private debt · loans'),
+      tag('front#5', 'Public debt · bonds'),
+    ]),
+    step('mix', 'The fund spreads its capital equally across the four markets.', 2, 'offices', [
+      assetLines,
+      tag('front#0', 'Property 25%'),
+      tag('front#3', 'REITs 25%'),
+      tag('bank', 'Loans 25%'),
+      tag('front#5', 'Bonds 25%'),
+    ]),
+    step(
+      'shock',
+      'Only REITs fall. A quarter-weight exposure cushions the loss.',
+      2,
+      'offices',
+      [
+        hot('front#3'),
+        fresh(investor),
+        meter('front#3', 0.8, 'REIT loss {shock}', 'warn'),
+        meter(investor, 0.2, 'Portfolio loss {loss}', 'good'),
+      ],
+      { shock: '20%', loss: '5%' }
+    )
+  );
+
+  scene(
+    'leverage',
+    'Leverage magnifies gains and losses',
+    step(
+      'purchase',
+      'Equity of 30 and fixed debt of 70 finance a building worth 100.',
+      2,
+      'offices',
+      [debt, flows('bank', asset, 'money', 0.53), tag(asset, 'Price {price}')],
+      priceBase
+    ),
+    step('gross', 'Before costs, a 10% price move changes equity by 10 ÷ 30, or ±33⅓%.', 2, 'offices', [
+      meter('front#1', 0.4, 'At 110 · equity 40', 'good'),
+      meter('front#3', 0.2, 'At 90 · equity 20', 'warn'),
+      tag('front#5', 'Debt fixed · 70'),
+    ]),
+    step(
+      'terms',
+      'Debt costs 6% interest, so after a year the bank is owed 74.2.',
+      2,
+      'offices',
+      [
+        tag('bank', 'Financing cost {cost}'),
+        tag(owner, 'Owed after a year {owed}'),
+        tag('front#6', 'Initial equity 30'),
+      ],
+      { cost: '6%', owed: '74.2' }
+    ),
+    step(
+      'upside',
+      'Value rises 10% to 110: 110 − 74.2 = 35.8 equity on 30 invested, about +19% (positive leverage).',
+      2,
+      'offices',
+      [
+        fresh(asset),
+        meter(asset, 0.88, 'Value {price}', 'good'),
+        gain(investor, 'Net equity return {gain}'),
+        tag('bank', 'Debt 70'),
+      ],
+      { price: 110, gain: '+19%' }
+    ),
+    step(
+      'downside',
+      'Value falls 10% to 90: 90 − 74.2 = 15.8 equity on 30 invested, about −47% (losses magnified too).',
+      2,
+      'offices',
+      [
+        hot(asset),
+        meter(asset, 0.72, 'Value {price}', 'warn'),
+        tag(investor, 'Net equity return {loss}', '▼', 'warn'),
+        tag('bank', 'Debt 70'),
+      ],
+      { price: 90, loss: '−47%' }
+    )
+  );
+
+  scene(
+    'regulated-marketization',
+    'Amsterdam housing tenures',
+    step(
+      'turnover',
+      'In this Amsterdam example, an eligible regulated home is re-let at a market rent.',
+      1,
+      'rental',
+      [
+        rented,
+        flows('homes#1', 'homes#5', 'people', 0.49),
+        tag('homes#0', 'Regulated {regulated}'),
+        up('homes#5', 'New lease {market}'),
+      ],
+      { regulated: '€800', market: '€1,350' }
+    ),
+    step('buy-to-let', 'Buy-to-let investors acquire homes and offer them to tenants.', 2, 'rental', [
+      rented,
+      flows('homes#0', 'homes#6', 'money', 0.8),
+      sign('homes#6', 'TE HUUR'),
+      banner('homes#0', 'Buy-to-let fund'),
+    ]),
+    step(
+      'leasehold',
+      'The municipality tenders a leasehold site with a required tenure mix.',
+      3,
+      'newbuild',
+      [plan, flows('gemeentehuis', 'plan#1', 'people', 0.34), banner('gemeentehuis', 'Gemeente')]
+    ),
+    step(
+      'mix',
+      'The 100-home plan delivers 40 regulated, 40 middle-rent and 20 high-end homes.',
+      4,
+      'newbuild',
+      [
+        build(['plan#0', 'plan#1'], 'affordable'),
+        build(['plan#2', 'plan#3'], 'midrise'),
+        build('lot:4:3', 'market'),
+        tag('plan#0', 'Regulated {social}', '', 'good'),
+        tag('plan#2', 'Middle {middle}'),
+        tag('lot:4:3', 'High end {high}', '', 'warn'),
+      ],
+      { social: '40%', middle: '40%', high: '20%' }
+    )
+  );
+
+  const nature = [boundary('meadow', 'Nature reserve'), highlight('meadow', 'good')];
+  const noise = [boundary('westPlan', 'Noise contour'), traffic(1)];
+  const buffer = [boundary('eastSite', 'Spray buffer'), hot('eastSite')];
+  scene(
+    'housing-obstacles',
+    'Five obstacles on a Dutch housing site',
+    step(
+      'grid',
+      'A full substation leaves planned homes without a grid connection.',
+      3,
+      'housingSite',
+      [power, banner('grid', 'Substation · 0 MW spare')],
+      {},
+      0.83
+    ),
+    step(
+      'nitrogen',
+      'Nearby protected nature makes nitrogen deposition a planning issue.',
+      3,
+      'housingSite',
+      [power, nature, banner('lot:3:2', 'Nitrogen assessment')],
+      {},
+      0.71
+    ),
+    step('noise', 'Road noise places part of the site inside a noise contour.', 3, 'newbuild', [
+      power,
+      noise,
+      banner('plan#3', 'Noise study'),
+    ]),
+    step('spray', 'A buffer from crop spraying further reduces the usable area.', 3, 'newbuild', [
+      power,
+      noise,
+      buffer,
+    ]),
+    step(
+      'trust',
+      'A broken agreement stalls the project even after technical fixes.',
+      null,
+      'landChain',
+      [
+        stop,
+        ghost('plan'),
+        fence('plan', 'No agreement'),
+        crowd('plan', 'protest'),
+        crowd('gemeentehuis', 'meeting'),
+        banner('gemeentehuis', 'Municipality'),
+        sign('plan#0', 'Developer · trust lost'),
+      ],
+      {},
+      0.87
+    )
+  );
+
+  scene(
+    'retail-vacancy-owners',
+    'Owners and empty shopfronts',
+    step(
+      'holdout',
+      'An absentee owner waits for a higher rent while four shops stand empty.',
+      1,
+      'shopping',
+      [
+        retailEmpty,
+        sign('fringe#0', 'TE HUUR'),
+        banner('fringe#5', 'Absentee owner'),
+        up('fringe#4', 'Asking {rent}'),
+      ],
+      { rent: '€460/m²' }
+    ),
+    step(
+      'relief',
+      'In this scenario, tax relief lowers the cost of holding shops empty.',
+      2,
+      'shopping',
+      [retailEmpty, tag('fringe#1', 'Vacant units {vacancy}'), tag('fringe#4', 'Tax relief {relief}')],
+      { vacancy: 4, relief: '€3,000/yr' }
+    ),
+    step('temporary', 'A pop-up and window art bring light and shoppers to a vacant unit.', 1, 'eastBank', [
+      retailEmpty,
+      lights('fringe#4', 1),
+      grey('fringe#4', 0),
+      fresh('fringe#4'),
+      people('fringe#4', 0.51),
+      banner('fringe#4', 'Pop-up · window art'),
+      vacancy('fringe#5'),
+    ]),
+    step(
+      'fee',
+      'With a vacancy fee, owners accept two leases. Four vacancies become two.',
+      1,
+      'shopping',
+      [
+        lights(emptyPair, 0),
+        grey(emptyPair, 0.88),
+        sign(emptyPair, 'TE HUUR'),
+        fresh(['fringe#1', 'fringe#4']),
+        fall('core#1', 'Vacancy {vacancy}'),
+        banner('core#3', 'Vacancy fee'),
+      ],
+      { vacancy: '4 → 2' }
+    )
+  );
+
+  const cityA = [
+    'lot:2:5',
+    'lot:3:5',
+    'lot:4:5',
+    'lot:5:5',
+    'lot:6:5',
+    'lot:3:6',
+    'lot:4:6',
+    'lot:5:6',
+    'lot:6:6',
+  ];
+  const cityB = [
+    'lot:9:5',
+    'lot:10:5',
+    'lot:11:5',
+    'lot:12:5',
+    'lot:13:5',
+    'lot:9:6',
+    'lot:10:6',
+    'lot:11:6',
+    'lot:12:6',
+  ];
+  const twins = [
+    highlight(cityA, 'good'),
+    highlight(cityB, 'warn'),
+    boundary(cityA, ''),
+    boundary(cityB, ''),
+  ];
+  scene(
+    'mppc',
+    'Minimum profitable production cost',
+    step(
+      'cost',
+      'Two Dutch towns face the same minimum profitable production cost per home.',
+      3,
+      'twinCities',
+      [twins, meter('canalWest#1', 0.52, 'A · MPPC {cost}'), meter('canalEast#1', 0.52, 'B · MPPC {cost}')],
+      { cost: mppcValues.cost },
+      1,
+      6
+    ),
+    step(
+      'compare',
+      'In A, price is near cost. In B, it is far higher on the same scale.',
+      2,
+      'twinCities',
+      [twins, priceCost],
+      mppcValues,
+      1,
+      6
+    ),
+    step(
+      'constraint',
+      'A permits more homes. A restrictive plan keeps B scarce and expensive.',
+      3,
+      'twinCities',
+      [
+        twins,
+        priceCost,
+        crane('canalWest#0', true),
+        ghost('canalEast#2'),
+        fence('canalEast#2', 'Zoning cap'),
+      ],
+      mppcValues,
+      1,
+      6
+    )
+  );
+
+  scene(
+    'builders-oversupply',
+    'Consolidation and excess building',
+    step('local', 'Independent builders each control a few plots.', 3, 'newbuild', [
+      banner('plan#0', 'Bouw A'),
+      banner('plan#1', 'Bouw B'),
+      banner('plan#3', 'Bouw C'),
+      ghost('plan'),
+    ]),
+    step('merge', 'A single group acquires the smaller builders and their sites.', 2, 'newbuild', [
+      giant,
+      flows('plan#0', 'plan#1', 'money', 0.63),
+      flows('plan#3', 'plan#1', 'money', 0.62),
+    ]),
+    step(
+      'pipeline',
+      'The merged group keeps crews working through the boom.',
+      3,
+      'newbuild',
+      [giant, boom, flows('starts#0', 'plan#3', 'goods', 0.68), gain('starts#1', 'Pipeline {homes}')],
+      { homes: '120 homes' }
+    ),
+    step(
+      'unsold',
+      'Too many homes arrive together. Unsold inventory forces a price cut.',
+      2,
+      'newbuild',
+      [
+        bust,
+        sign('plan#0', 'TE KOOP'),
+        sign('plan#3', 'TE KOOP'),
+        up('starts#0', 'Unsold {unsold}'),
+        fall('plan#1', 'Price {price}'),
+      ],
+      { unsold: 36, price: '−14%' }
+    )
+  );
+
+  scene(
+    'vertical-integration',
+    'One developer across the value chain',
+    step('land', 'One firm banks land before the plan is approved.', 2, 'newbuild', [
+      stop,
+      fence('plan', 'Land bank · Rijn BV'),
+      hot('plan'),
+    ]),
+    step('develop', 'Its development team draws up a scheme and seeks permission.', 3, 'landChain', [
+      land,
+      banner('plan#1', 'Rijn · development'),
+      crowd('gemeentehuis', 'meeting'),
+    ]),
+    step('construct', 'An in-house contractor builds on the same land.', 3, 'newbuild', [
+      starts,
+      banner('plan#1', 'Rijn · construction'),
+      flows('starts#1', 'plan#2', 'goods', 0.8),
+    ]),
+    step(
+      'retain',
+      'The firm retains the homes and collects rent over time.',
+      2,
+      'newbuild',
+      [
+        built,
+        flows('plan#3', 'starts#1', 'money', 0.76),
+        people('plan', 0.58),
+        banner('starts#1', 'Rijn · investment'),
+        tag('plan#2', 'Rent {rent}'),
+      ],
+      { rent: '€1,250/mo' }
+    ),
+    step(
+      'specialists',
+      'Specialists can instead buy just one link and contract out the rest.',
+      3,
+      'newbuild',
+      [
+        build('plan#0', 'midrise'),
+        build('plan#1', 'new', 0.47),
+        ghost('plan#3'),
+        banner('plan#0', 'Investor'),
+        banner('plan#1', 'Contractor'),
+        banner('plan#3', 'Land trader'),
+        flows('plan#0', 'plan#1', 'money', 0.42),
+      ]
+    )
+  );
+
+  scene(
+    'land-residual',
+    'Residual land value',
+    step(
+      'sale',
+      'Start with the expected sale price of a finished home.',
+      2,
+      'newbuild',
+      [land, meter('plan#0', 1, 'Sale {price}', 'good')],
+      { price: landValues.price }
+    ),
+    step(
+      'subtract',
+      'Subtract all non-land costs, including required profit, to find the land budget.',
+      3,
+      'newbuild',
+      [land, residual],
+      landValues
+    ),
+    step(
+      'overbid',
+      'A bid of €160k exceeds the €120k residual by €40k.',
+      2,
+      'newbuild',
+      [land, residual, meter('plan#3', 0.4, 'Bid {bid}', 'warn')],
+      { ...landValues, bid: '€160k' }
+    ),
+    step(
+      'wait',
+      'The developer fences the site and waits for the gap to close.',
+      3,
+      'newbuild',
+      [
+        stop,
+        fence('plan', 'LP > LV · wait'),
+        meter('plan#0', 0.3, 'Residual {residual}'),
+        meter('plan#3', 0.4, 'Paid {bid}', 'warn'),
+      ],
+      { residual: '€120k', bid: '€160k' }
+    )
+  );
+
+  scene(
+    'retail-drivers',
+    'What reshapes the shopping street?',
+    step('ageing', 'An ageing neighbourhood supports nearby daily services.', 1, 'canalWest', [
+      people('canalWest', 0.63),
+      fresh('core#0'),
+      banner('core#0', 'Apotheek · pharmacy'),
+      traffic(0.25),
+    ]),
+    step(
+      'households',
+      'Smaller households make more frequent convenience purchases.',
+      1,
+      'shopping',
+      [people('core', 0.9), banner('core#1', 'Small baskets'), gain('core#2', 'Visits {visits}')],
+      { visits: '+16%' }
+    ),
+    step(
+      'online',
+      'Online orders move spending towards delivery and collection points.',
+      1,
+      'shopping',
+      [
+        lights('fringe', 0.19),
+        flows('fringe#2', 'homes#5', 'goods', 1),
+        banner('fringe#2', 'Pakketpunt'),
+        fall('core#2', 'Footfall {footfall}'),
+      ],
+      { footfall: '−20%' }
+    ),
+    step('experience', 'Food, culture and events draw visitors back to the central street.', 1, 'shopping', [
+      lights('core', 1),
+      people('core', 1),
+      crowd('centre', 'meeting'),
+      banner('core#1', 'Cinema'),
+      banner('core#2', 'Eetcafé'),
+    ]),
+    step(
+      'anchor',
+      'A supermarket anchors the neighbourhood centre and feeds nearby shops.',
+      1,
+      'eastBank',
+      [
+        fresh('fringe#3'),
+        banner('fringe#3', 'Supermarkt'),
+        flows('fringe#3', 'core#3', 'people', 0.68),
+        people('fringe#3', 0.55),
+        gain('core#3', 'Linked visits {visits}'),
+      ],
+      { visits: '+12%' }
+    )
+  );
+})(window.CityStage);
 
 /* ===== CityLink: connects the CityStage 3D city (citystage.js) to the site.
    - A city layer behind the page, acting out the theory of whatever is on screen.
@@ -17728,21 +19844,37 @@ bmd21:{ext:[
  const SCN=(()=>{try{return CS.scenes();}catch(e){return [];}})();const byId={};SCN.forEach(s=>byId[s.id]=s);
  /* default keyword rules (real estate); a course can prepend its own */
  const RULES=[
-  [/quantitative easing|\bQE\b|bond purchas|capital inflow|search for yield|cap rates? (fall|drop|compress)|finance-driven|builders keep building/i,"capital-qe"],
+  [/leverage|loan-to-value|\bLTV\b/i,"leverage"],
+  [/interest rates? (rise|up|increase)|cap rates? rise|yield decompression/i,"interest-up"],
+  [/quantitative easing|\bQE\b|bond purchas|capital inflow|search for yield|cap rates? (fall|drop|compress)/i,"capital-qe"],
+  [/residual land|LV = P|overbid/i,"land-residual"],
+  [/MPPC|minimum profitable production cost|price-to-cost/i,"mppc"],
+  [/homebuilder|merger|consolidat|finance-driven|builders keep building/i,"builders-oversupply"],
+  [/vertical (dis)?integration|make-or-buy|value chain/i,"vertical-integration"],
   [/construction costs?/i,"costs-up"],
   [/energy label|label C|EPBD|energy rules|energy performance|green premium|brown discount/i,"energy-label"],
   [/telework|working from home|office jobs|hybrid work|demand for office/i,"q4-demand-down"],
+  [/valuer|valuation method|income approach|comparable|direct capitali|\bDCF\b|market value/i,"valuation"],
+  [/four asset markets|asset markets|REIT|diversif|portfolio|Sharpe/i,"four-asset-markets"],
   [/flood|hurricane|climate (risk|shock)/i,"flood-shock"],
   [/transformation|convert(ed|ing)? (an )?office|office.{0,20}homes|conversion/i,"transformation"],
-  [/hysteresis|after a crisis|asymmetric/i,"hysteresis"],
-  [/stalled|land bank|landowner|plan capacity|obstacle|grid congestion|nitrogen/i,"stalled-sites"],
-  [/zoning|regulat|permit|elasticit|inelastic/i,"zoning-inelastic"],
-  [/sell(s|ing)? (off )?rental|uitpond|rental stock|liberali|rental hous/i,"rental-sell-off"],
+  [/hysteresis|after a crisis|asymmetric elasticity/i,"hysteresis"],
+  [/grid congestion|nitrogen|noise contour|spray zone|obstacle/i,"housing-obstacles"],
+  [/stalled|land bank|landowner|plan capacity/i,"stalled-sites"],
+  [/zoning|regulation|permit|elasticit|inelastic/i,"zoning-inelastic"],
+  [/regulated marketi|buy-to-let|leasehold|erfpacht|liberali/i,"regulated-marketization"],
+  [/sell(s|ing)? (off )?rental|uitpond|rental stock|rental hous/i,"rental-sell-off"],
+  [/vacancy tax|absentee|pop-up|vacancy fee|property owner/i,"retail-vacancy-owners"],
+  [/kinked|replacement cost rent/i,"kinked-supply"],
+  [/feedback loop|boom and bust|bust|myopic|overshoot/i,"boom-bust"],
+  [/special good|immobil|longevity|thin market/i,"special-good"],
+  [/segment(ed|ation)|submarket/i,"segmentation"],
   [/demand.{0,30}(rise|grow|increase|up)|more households|distribution cent|jobs grow/i,"q4-demand-up"],
+  [/ageing|demographic|consumer behaviour|experience|supermarket/i,"retail-drivers"],
   [/e-commerce|online shop|retail|shopping|storefront|shops?\b/i,"retail-agglomeration"],
   [/market clearing|equilibrium|four-quadrant|4Q|cap rate|asset market|space market/i,"market-clearing"]];
  /* quadrant of each step (from the CityStage README), used to match "Quadrant II" etc. in teacher mode */
- const QM={"q4-demand-up":[1,2,3,4,1],"q4-demand-down":[1,2,3,4],"capital-qe":[2,3,4,1],"costs-up":[3,4,1,2],"energy-label":[4,1,2,3],"zoning-inelastic":[1,3,4,2],"stalled-sites":[3,3,2,3],"hysteresis":[2,2,3,1],"transformation":[1,2,3,4],"retail-agglomeration":[1,1,4],"rental-sell-off":[2,4,1],"flood-shock":[4,2,2],"market-clearing":[1,2,3,4]};
+ const QM={"q4-demand-up":[1,2,3,4,1],"q4-demand-down":[1,2,3,4],"capital-qe":[2,3,4,1],"costs-up":[3,4,1,2],"energy-label":[4,1,2,3],"zoning-inelastic":[1,3,4,2],"stalled-sites":[3,3,2,3],"hysteresis":[2,2,3,1],"transformation":[1,2,3,4],"retail-agglomeration":[1,1,4],"rental-sell-off":[2,4,1],"flood-shock":[4,2,2],"market-clearing":[1,2,3,4],"idle":[0],"special-good":[4,2,2,1],"segmentation":[1,1,2],"kinked-supply":[1,4,1,4],"boom-bust":[2,2,3,4,2],"interest-up":[2,2,3,1],"valuation":[1,2,2,2,2],"four-asset-markets":[2,2,2,2],"leverage":[2,2,2,2,2],"regulated-marketization":[1,2,3,4],"housing-obstacles":[3,3,3,3,0],"retail-vacancy-owners":[1,2,1,1],"mppc":[3,2,3],"builders-oversupply":[3,2,3,2],"vertical-integration":[2,3,3,2,3],"land-residual":[2,3,2,3],"retail-drivers":[1,1,1,1,1]};
  const ROM={I:1,II:2,III:3,IV:4};
  let on=false,mounted=null,full=false,cur={scene:null,step:0},timer=null,ctxKey="",manual=false;
  const layer=document.createElement("div");layer.id="cityLayer";layer.setAttribute("aria-hidden","true");
@@ -17774,7 +19906,7 @@ bmd21:{ext:[
   CS.play(scene,{step});cur={scene,step};
   if(auto&&!reduced()&&n>1)timer=setInterval(()=>{if(full)return;cur.step=(cur.step+1)%n;CS.play(cur.scene,{step:cur.step});},7000);
   fsSync();}
- async function ensure(){if(mounted)return mounted;mounted=CS.mount(layer,{mode:full?"fullscreen":"background"}).then(ok=>{if(!ok){on=false;document.body.classList.remove("city-on");toast("The 3D city needs WebGL, which this browser doesn't offer.");}return ok;});return mounted;}
+ async function ensure(){if(mounted)return mounted;mounted=CS.mount(layer,{mode:full?"fullscreen":"background",caption:false,widget:!!full,blur:1.2}).then(ok=>{if(!ok){on=false;document.body.classList.remove("city-on");toast("The 3D city needs WebGL, which this browser doesn't offer.");}return ok;});return mounted;}
  function toast(t){const el=document.getElementById("toast");if(el){el.textContent=t;el.classList.add("on");setTimeout(()=>el.classList.remove("on"),2600);}}
  async function sync(force){const c=course();const has=!!(c&&c.city);ui.style.display=has?"":"none";
   document.body.classList.toggle("city-on",on&&has);
@@ -17791,11 +19923,11 @@ bmd21:{ext:[
  async function openFull(scene,step){full=true;stopAuto();document.body.classList.add("city-full");
   fsui.innerHTML=`<div class="fsTop"><button class="cbtn" id="fsClose">✕ Close</button><select aria-label="Choose a scene">${SCN.map(s=>`<option value="${s.id}">${s.title}</option>`).join("")}</select></div>
    <div class="fsBot"><div><div class="fsN eyebrow"></div><div class="fsT"></div><div class="fsL"></div></div><div class="fsNav"><button class="cbtn" id="fsPrev" aria-label="Previous step">←</button><div class="fsDots"></div><button class="cbtn pri" id="fsNext" aria-label="Next step">→</button></div></div>`;
-  if(!(await ensure())){closeFull();return;}CS.setMode("fullscreen");
+  if(!(await ensure())){closeFull();return;}CS.setMode("fullscreen",{caption:false,widget:true,blur:false});
   const x=scene?{scene,step:step||0}:(context()||{scene:"market-clearing",step:0});if(x.scene==="tour"){x.scene="market-clearing";x.step=0;}
   play(x.scene,x.step,false);fsSync();try{fsui.querySelector("#fsNext").focus();}catch(e){}}
  function closeFull(){full=false;document.body.classList.remove("city-full");fsui.innerHTML="";
-  if(mounted){if(on){CS.setMode("background");ctxKey="";sync(true);}else{CS.destroy();mounted=null;}}}
+  if(mounted){if(on){CS.setMode("background",{widget:false,blur:1.2});ctxKey="";sync(true);}else{CS.destroy();mounted=null;}}}
  function step(d){const s=byId[cur.scene];if(!s)return;const n=Math.max(0,Math.min(s.steps.length-1,cur.step+d));if(n===cur.step)return;cur.step=n;CS.play(cur.scene,{step:n});fsSync();}
  /* buttons on worked exercises and shock cards */
  function btns(){const c=course();if(!c||!c.city)return;const app=document.getElementById("app");if(!app)return;
@@ -17811,7 +19943,7 @@ bmd21:{ext:[
   if(t.dataset.cityplay){openFull(t.dataset.cityplay,0);return;}});
  document.addEventListener("change",e=>{if(e.target.closest&&e.target.closest("#cityFS select")){cur={scene:e.target.value,step:0};CS.play(cur.scene,{step:0});fsSync();}});
  document.addEventListener("keydown",e=>{if(!full)return;if(e.key==="Escape"){closeFull();}else if(e.key==="ArrowRight"){step(1);}else if(e.key==="ArrowLeft"){step(-1);}});
- try{CS.onStep(x=>{if(full&&x.sceneId===cur.scene){const s=byId[cur.scene];const i=s.steps.findIndex(y=>y.id===x.stepId);if(i>=0&&i!==cur.step){cur.step=i;fsSync();}}});}catch(e){}
+ try{CS.onStep(x=>{if(!full||!byId[x.sceneId])return;const i=byId[x.sceneId].steps.findIndex(y=>y.id===x.stepId);if(i>=0&&(x.sceneId!==cur.scene||i!==cur.step)){cur={scene:x.sceneId,step:i};fsSync();}});}catch(e){}
  /* hook into the site's render */
  if(typeof render==="function"){const r0=render;render=function(){const out=r0.apply(this,arguments);try{sync(false);}catch(e){}return out;};}
  addEventListener("hashchange",()=>{setTimeout(()=>sync(false),0);});

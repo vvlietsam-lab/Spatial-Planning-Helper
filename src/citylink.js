@@ -11,21 +11,37 @@
  const SCN=(()=>{try{return CS.scenes();}catch(e){return [];}})();const byId={};SCN.forEach(s=>byId[s.id]=s);
  /* default keyword rules (real estate); a course can prepend its own */
  const RULES=[
-  [/quantitative easing|\bQE\b|bond purchas|capital inflow|search for yield|cap rates? (fall|drop|compress)|finance-driven|builders keep building/i,"capital-qe"],
+  [/leverage|loan-to-value|\bLTV\b/i,"leverage"],
+  [/interest rates? (rise|up|increase)|cap rates? rise|yield decompression/i,"interest-up"],
+  [/quantitative easing|\bQE\b|bond purchas|capital inflow|search for yield|cap rates? (fall|drop|compress)/i,"capital-qe"],
+  [/residual land|LV = P|overbid/i,"land-residual"],
+  [/MPPC|minimum profitable production cost|price-to-cost/i,"mppc"],
+  [/homebuilder|merger|consolidat|finance-driven|builders keep building/i,"builders-oversupply"],
+  [/vertical (dis)?integration|make-or-buy|value chain/i,"vertical-integration"],
   [/construction costs?/i,"costs-up"],
   [/energy label|label C|EPBD|energy rules|energy performance|green premium|brown discount/i,"energy-label"],
   [/telework|working from home|office jobs|hybrid work|demand for office/i,"q4-demand-down"],
+  [/valuer|valuation method|income approach|comparable|direct capitali|\bDCF\b|market value/i,"valuation"],
+  [/four asset markets|asset markets|REIT|diversif|portfolio|Sharpe/i,"four-asset-markets"],
   [/flood|hurricane|climate (risk|shock)/i,"flood-shock"],
   [/transformation|convert(ed|ing)? (an )?office|office.{0,20}homes|conversion/i,"transformation"],
-  [/hysteresis|after a crisis|asymmetric/i,"hysteresis"],
-  [/stalled|land bank|landowner|plan capacity|obstacle|grid congestion|nitrogen/i,"stalled-sites"],
-  [/zoning|regulat|permit|elasticit|inelastic/i,"zoning-inelastic"],
-  [/sell(s|ing)? (off )?rental|uitpond|rental stock|liberali|rental hous/i,"rental-sell-off"],
+  [/hysteresis|after a crisis|asymmetric elasticity/i,"hysteresis"],
+  [/grid congestion|nitrogen|noise contour|spray zone|obstacle/i,"housing-obstacles"],
+  [/stalled|land bank|landowner|plan capacity/i,"stalled-sites"],
+  [/zoning|regulation|permit|elasticit|inelastic/i,"zoning-inelastic"],
+  [/regulated marketi|buy-to-let|leasehold|erfpacht|liberali/i,"regulated-marketization"],
+  [/sell(s|ing)? (off )?rental|uitpond|rental stock|rental hous/i,"rental-sell-off"],
+  [/vacancy tax|absentee|pop-up|vacancy fee|property owner/i,"retail-vacancy-owners"],
+  [/kinked|replacement cost rent/i,"kinked-supply"],
+  [/feedback loop|boom and bust|bust|myopic|overshoot/i,"boom-bust"],
+  [/special good|immobil|longevity|thin market/i,"special-good"],
+  [/segment(ed|ation)|submarket/i,"segmentation"],
   [/demand.{0,30}(rise|grow|increase|up)|more households|distribution cent|jobs grow/i,"q4-demand-up"],
+  [/ageing|demographic|consumer behaviour|experience|supermarket/i,"retail-drivers"],
   [/e-commerce|online shop|retail|shopping|storefront|shops?\b/i,"retail-agglomeration"],
   [/market clearing|equilibrium|four-quadrant|4Q|cap rate|asset market|space market/i,"market-clearing"]];
  /* quadrant of each step (from the CityStage README), used to match "Quadrant II" etc. in teacher mode */
- const QM={"q4-demand-up":[1,2,3,4,1],"q4-demand-down":[1,2,3,4],"capital-qe":[2,3,4,1],"costs-up":[3,4,1,2],"energy-label":[4,1,2,3],"zoning-inelastic":[1,3,4,2],"stalled-sites":[3,3,2,3],"hysteresis":[2,2,3,1],"transformation":[1,2,3,4],"retail-agglomeration":[1,1,4],"rental-sell-off":[2,4,1],"flood-shock":[4,2,2],"market-clearing":[1,2,3,4]};
+ const QM={"q4-demand-up":[1,2,3,4,1],"q4-demand-down":[1,2,3,4],"capital-qe":[2,3,4,1],"costs-up":[3,4,1,2],"energy-label":[4,1,2,3],"zoning-inelastic":[1,3,4,2],"stalled-sites":[3,3,2,3],"hysteresis":[2,2,3,1],"transformation":[1,2,3,4],"retail-agglomeration":[1,1,4],"rental-sell-off":[2,4,1],"flood-shock":[4,2,2],"market-clearing":[1,2,3,4],"idle":[0],"special-good":[4,2,2,1],"segmentation":[1,1,2],"kinked-supply":[1,4,1,4],"boom-bust":[2,2,3,4,2],"interest-up":[2,2,3,1],"valuation":[1,2,2,2,2],"four-asset-markets":[2,2,2,2],"leverage":[2,2,2,2,2],"regulated-marketization":[1,2,3,4],"housing-obstacles":[3,3,3,3,0],"retail-vacancy-owners":[1,2,1,1],"mppc":[3,2,3],"builders-oversupply":[3,2,3,2],"vertical-integration":[2,3,3,2,3],"land-residual":[2,3,2,3],"retail-drivers":[1,1,1,1,1]};
  const ROM={I:1,II:2,III:3,IV:4};
  let on=false,mounted=null,full=false,cur={scene:null,step:0},timer=null,ctxKey="",manual=false;
  const layer=document.createElement("div");layer.id="cityLayer";layer.setAttribute("aria-hidden","true");
@@ -57,7 +73,7 @@
   CS.play(scene,{step});cur={scene,step};
   if(auto&&!reduced()&&n>1)timer=setInterval(()=>{if(full)return;cur.step=(cur.step+1)%n;CS.play(cur.scene,{step:cur.step});},7000);
   fsSync();}
- async function ensure(){if(mounted)return mounted;mounted=CS.mount(layer,{mode:full?"fullscreen":"background"}).then(ok=>{if(!ok){on=false;document.body.classList.remove("city-on");toast("The 3D city needs WebGL, which this browser doesn't offer.");}return ok;});return mounted;}
+ async function ensure(){if(mounted)return mounted;mounted=CS.mount(layer,{mode:full?"fullscreen":"background",caption:false,widget:!!full,blur:1.2}).then(ok=>{if(!ok){on=false;document.body.classList.remove("city-on");toast("The 3D city needs WebGL, which this browser doesn't offer.");}return ok;});return mounted;}
  function toast(t){const el=document.getElementById("toast");if(el){el.textContent=t;el.classList.add("on");setTimeout(()=>el.classList.remove("on"),2600);}}
  async function sync(force){const c=course();const has=!!(c&&c.city);ui.style.display=has?"":"none";
   document.body.classList.toggle("city-on",on&&has);
@@ -74,11 +90,11 @@
  async function openFull(scene,step){full=true;stopAuto();document.body.classList.add("city-full");
   fsui.innerHTML=`<div class="fsTop"><button class="cbtn" id="fsClose">✕ Close</button><select aria-label="Choose a scene">${SCN.map(s=>`<option value="${s.id}">${s.title}</option>`).join("")}</select></div>
    <div class="fsBot"><div><div class="fsN eyebrow"></div><div class="fsT"></div><div class="fsL"></div></div><div class="fsNav"><button class="cbtn" id="fsPrev" aria-label="Previous step">←</button><div class="fsDots"></div><button class="cbtn pri" id="fsNext" aria-label="Next step">→</button></div></div>`;
-  if(!(await ensure())){closeFull();return;}CS.setMode("fullscreen");
+  if(!(await ensure())){closeFull();return;}CS.setMode("fullscreen",{caption:false,widget:true,blur:false});
   const x=scene?{scene,step:step||0}:(context()||{scene:"market-clearing",step:0});if(x.scene==="tour"){x.scene="market-clearing";x.step=0;}
   play(x.scene,x.step,false);fsSync();try{fsui.querySelector("#fsNext").focus();}catch(e){}}
  function closeFull(){full=false;document.body.classList.remove("city-full");fsui.innerHTML="";
-  if(mounted){if(on){CS.setMode("background");ctxKey="";sync(true);}else{CS.destroy();mounted=null;}}}
+  if(mounted){if(on){CS.setMode("background",{widget:false,blur:1.2});ctxKey="";sync(true);}else{CS.destroy();mounted=null;}}}
  function step(d){const s=byId[cur.scene];if(!s)return;const n=Math.max(0,Math.min(s.steps.length-1,cur.step+d));if(n===cur.step)return;cur.step=n;CS.play(cur.scene,{step:n});fsSync();}
  /* buttons on worked exercises and shock cards */
  function btns(){const c=course();if(!c||!c.city)return;const app=document.getElementById("app");if(!app)return;
@@ -94,7 +110,7 @@
   if(t.dataset.cityplay){openFull(t.dataset.cityplay,0);return;}});
  document.addEventListener("change",e=>{if(e.target.closest&&e.target.closest("#cityFS select")){cur={scene:e.target.value,step:0};CS.play(cur.scene,{step:0});fsSync();}});
  document.addEventListener("keydown",e=>{if(!full)return;if(e.key==="Escape"){closeFull();}else if(e.key==="ArrowRight"){step(1);}else if(e.key==="ArrowLeft"){step(-1);}});
- try{CS.onStep(x=>{if(full&&x.sceneId===cur.scene){const s=byId[cur.scene];const i=s.steps.findIndex(y=>y.id===x.stepId);if(i>=0&&i!==cur.step){cur.step=i;fsSync();}}});}catch(e){}
+ try{CS.onStep(x=>{if(!full||!byId[x.sceneId])return;const i=byId[x.sceneId].steps.findIndex(y=>y.id===x.stepId);if(i>=0&&(x.sceneId!==cur.scene||i!==cur.step)){cur={scene:x.sceneId,step:i};fsSync();}});}catch(e){}
  /* hook into the site's render */
  if(typeof render==="function"){const r0=render;render=function(){const out=r0.apply(this,arguments);try{sync(false);}catch(e){}return out;};}
  addEventListener("hashchange",()=>{setTimeout(()=>sync(false),0);});

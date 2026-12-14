@@ -788,6 +788,7 @@ body.winter .topbar .xmMini{display:inline-block;width:18px;height:22px;margin-l
 #cityLayer{position:fixed;top:0;right:0;bottom:0;left:248px;z-index:0;pointer-events:none;display:none}
 body.city-on #cityLayer,body.city-full #cityLayer{display:block}
 body.city-on .main{position:relative;z-index:1}
+body:not(.city-full) #cityLayer canvas+canvas{opacity:.22!important}
 body.city-on #app .card{background:color-mix(in srgb,var(--panel) 84%,transparent);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
 body.city-full #cityLayer{left:0;z-index:80;pointer-events:auto;background:var(--bg)}
 body.city-full{overflow:hidden}
