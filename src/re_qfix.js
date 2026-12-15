@@ -14,3 +14,5 @@
   ["Why do some Dutch developers buy land years in advance?",["Strategic: to secure future workload and control","Legal: the law requires developers to own land early","Price: land is always cheapest far in advance","Tax: holding land lowers their corporate taxes"],0]];
  Object.values(c.teach).forEach(t=>(t.scenes||[]).forEach(sc=>{if(sc.type!=="check"&&sc.type!=="classmate")return;const f=FIX.find(x=>String(sc.q||sc.ask||"").startsWith(x[0]));if(f){sc.o=f[1].slice();sc.a=f[2];}}));
 })();
+/* make sure every reading knows its own id (links in the lecture lists use it) */
+(function(){["re","arm","studio"].forEach(id=>{const c=CT.get(id);if(c&&c.readings)Object.entries(c.readings).forEach(([k,r])=>{if(r&&!r.id)r.id=k;});});})();
