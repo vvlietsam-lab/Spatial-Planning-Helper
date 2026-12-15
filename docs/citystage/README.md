@@ -1,41 +1,142 @@
-# CityStage 3 · Real Estate Economics
+# CityStage 4 · Guided real estate economics
 
-A classic-script 3D city for lesson backgrounds and fullscreen study. The engine is course-independent. The real estate pack registers **30 scenes and 119 steps**, preserving the original 14 scenes, all 51 of their step IDs, their labels and their order.
+Load **both files** from this release. The engine is a classic browser script. The real estate pack registers **31 scenes, 126 steps and 375 beats**. Every teaching step has three beats. The `idle` scene remains ambient. The release preserves all 30 earlier scene IDs and all 119 existing step IDs at their original indices. The Amsterdam lesson appends two steps and the logistics lesson follows the original catalogue.
 
-## Integrating the upgrade
+Existing scene packs without beats can use this engine unchanged. The new pack requires the new engine. Some labels, illustrations, quadrants and teaching examples have changed to match the supplied facts. Use IDs for navigation. The old illustrative prices and tax assumptions are gone.
 
-**Replace only `citystage.js` and keep your CityStage 2 `scenes-re.js` unchanged.** The upgrade ZIP contains the engine and this guide. Free exploration is opt-in. The existing catalogue, actions and lesson controls remain available.
+## Start a walkthrough
 
-**Load the engine first and the pack second**, before querying the catalogue or starting a lesson. Existing calls keep their signatures. The engine alone provides an ambient city and an empty catalogue.
+Serve the files over HTTP or HTTPS. Give the container nonzero dimensions. Three.js r160 loads lazily on mount. No build step or other assets are required.
 
 ```html
-<div style="position:relative;min-height:70vh">
-  <div id="city" style="position:absolute;inset:0"></div>
-  <article style="position:relative">
-    <h1>How does a change in rent affect value?</h1>
-    <p id="lesson-step" aria-live="polite"></p>
-    <button id="advance">Next step</button>
-  </article>
-</div>
+<div id="city" style="position:relative;height:85vh;background:#101b28"></div>
+<button id="step">Next step</button>
 <script src="citystage.js" charset="utf-8"></script>
 <script src="scenes-re.js" charset="utf-8"></script>
 <script>
   (async () => {
-    const city = window.CityStage;
-    const ready = await city.mount(document.querySelector('#city'), {
-      mode: 'background', caption: false, widget: true, tagScale: 1, blur: 0.55
+    const C = window.CityStage;
+    const ready = await C.mount(document.querySelector('#city'), {
+      mode: 'fullscreen', narration: true, autoAdvance: false
     });
     if (!ready) return;
-    city.onStep(({label}) => {
-      document.querySelector('#lesson-step').textContent = label;
-    });
-    city.play('q4-demand-up', {step: 'arrivals', numbers: {rent: '€250/m²'}});
-    document.querySelector('#advance').onclick = () => city.next();
+    C.play('regulated-marketization', { step: 'turnover' });
+    document.querySelector('#step').onclick = () => C.next();
   })();
 </script>
 ```
 
-Serve the files over HTTP or HTTPS. Give the container nonzero dimensions. Its two absolute canvases fill it. The host controls the actual browser fullscreen request and any HTML caption. Call `CityStage.setMode('fullscreen', {caption:false})` when entering your expanded layout, and `CityStage.setMode('background', {blur:false})` on return.
+The host controls browser fullscreen. CityStage's `fullscreen` mode uses the container at full opacity. Choose `mode:'background'` for a lesson behind text. No engine controls intercept pointer events in that mode.
+
+## Beat playback
+
+| Method | Behaviour |
+| --- | --- |
+| `beat(i)` | Seek to a zero-based beat in the current step. Returns `true` for a valid seek and `false` otherwise. A paused seek shows the requested beat immediately and stays paused. |
+| `pause()` | Holds the walkthrough clock, including the current step transition. Ambient city life and manual exploration remain available. |
+| `resume()` | Continues playback. At the end of a held step, replays its beats from the start. |
+| `setSpeed(x)` | Set the mounted lesson clock to `0.5`, `1` or `1.5`. Default 1. Invalid speeds throw a RangeError. The chapter introduction remains three seconds. |
+| `onBeat(fn)` | Returns an unsubscribe function. On entering a beat, including a seek or replay, calls `fn({sceneId, stepId, beatIndex, beatCount, text})` with the resolved narration. The first event follows the chapter card when one is shown. |
+| `callouts` | Named factories returning JSON-compatible tuples. Use them inside `beats[].callouts`. |
+
+Use **‹** and **›** for beats, **Play / Pause** to hold or continue and the speed button to cycle rates. Select the chapter card to start immediately. `next()` and `prev()` still move by whole steps. A new play starts at beat zero. The paused state carries over between guided steps until resumed. A step without beats runs normally.
+
+By default, the final beat stays visible. With `autoAdvance:true`, playback continues to the next step of the same scene. At the last step it stops. An ordinary step without beats has no automatic progression. `onStep` retains its existing role as the completion event for the initial step animation. It fires once, independently of later beat changes. Use `onBeat` for the text. Do not advance the lesson from both callbacks.
+
+### Host-drawn narration
+
+Register before calling `play`. This example uses an existing HTML live region and keeps the original title bar and the new narration panel hidden. Use your own keyboard-accessible buttons for the playback methods.
+
+```js
+const C = window.CityStage;
+C.setMode('fullscreen', { caption: false, narration: false });
+const region = document.querySelector('#lesson-step');
+const off = C.onBeat(({ beatIndex, beatCount, text }) => {
+  region.textContent = [beatIndex + 1, '/', beatCount, '·', text].join(' ');
+});
+C.play('logistics-city-hub', { step: 'reach' });
+// Call off() when the host panel is removed.
+```
+
+### Author a complete step
+
+This example uses only base-engine selectors. Call `define` before playing the scene. The supplied leverage calculation comes from Lecture 4.
+
+```js
+(function (C) {
+  const { lights, highlight, flows } = C.actions;
+  const { popup, counter, arrow, stamp, pie } = C.callouts;
+  C.define({
+    id: 'example-equity',
+    title: 'What remains for equity?',
+    summary: 'Follow the loan through a rise in property value.',
+    source: 'Lecture 4',
+    steps: [{
+      id: 'equity-return',
+      label: 'Positive leverage',
+      quadrant: 2,
+      camera: { focus: 'offices', zoom: 1, angle: 19 },
+      actions: [lights('bank', 1)],
+      numbers: {},
+      beats: [
+        {
+          text: 'Equity of 30 and debt of 70 finance the property.',
+          duration: 5,
+          camera: { focus: 'bank', zoom: 0.9 },
+          actions: [flows('bank', 'front#0', 'money', 0.8)],
+          callouts: [pie('bank', [
+            { label: 'Equity', value: 30, colour: 'good' },
+            { label: 'Debt', value: 70, colour: 'course' }
+          ])]
+        },
+        {
+          text: 'With interest at 6%, the borrower owes 74.2.',
+          duration: 5,
+          camera: { angle: 14 },
+          actions: [highlight('bank', 'course')],
+          callouts: [
+            arrow('front#0', 'bank', { label: 'Debt service', kind: 'flow' }),
+            counter('bank', { from: 70, to: 74.2, decimals: 1, suffix: ' owed' })
+          ]
+        },
+        {
+          text: 'At a property value of 110, equity is 35.8. The gain on 30 is about 19%.',
+          duration: 6,
+          camera: { focus: 'front#0', angle: 20 },
+          actions: [highlight('front#0', 'good')],
+          callouts: [
+            popup('front#0', { title: 'Equity', body: '110 − 74.2 = 35.8', icon: 'book' }),
+            stamp('bank', '≈ +19%')
+          ]
+        }
+      ]
+    }]
+  });
+})(window.CityStage);
+```
+
+`beats` is optional. Each beat needs nonempty `text`. The optional `duration` is in seconds of lesson time and defaults to 5. The camera merges with the step camera. Set `track:true` to reframe towards active annotations, as in the pack. Beat actions run after step actions, in order, from the same baseline each time. Include a beat action again if it must remain on the next beat. This makes seeking reversible. Narration, popup text, arrow labels, stamps and numeric counter endpoints can use `{key}` placeholders from the step's numbers and play overrides. Pass numeric endpoints without currency symbols and use prefixes or suffixes for units.
+
+### Callout reference
+
+Write a factory call or its tuple equivalent, for example `['stamp','bank','SOLD']`. Objects with `type` and an `args` array are also accepted. All selectors follow the rules below. A group anchor uses a representative lot near its centre. Positions also accept `[x,z]`, `[x,y,z]` or `{x,y,z}`. Colours are palette keys or CSS colours.
+
+| Factory | What it draws |
+| --- | --- |
+| `popup(selector,{title,body,icon})` | A scaling, fading card with wrapped body text and a leader line. Optional icons are `book`, `slides`, `quiz` and `pin`. |
+| `arrow(from,to,{label,kind})` | A dashed, curved world-space arrow with a midpoint label. Choose `flow`, `cause` or `move`. |
+| `counter(selector,{from,to,prefix,suffix,decimals})` | An animated number with optional units and 0–8 decimal places. |
+| `pie(position,items)` | A ring chart sized by nonnegative values. Each item takes `{label,value,colour}`. Use `display` for an exact formatted label. |
+| `bars(position,items)` | Horizontal bars with the same item format. Negative values extend left. Charts at the same anchor interpolate categories matched by label. |
+| `pulse(selector,colour)` | Pulsing outlines across the selected lots. |
+| `spotlight(selector)` | Dims the city around selected buildings and keeps the HUD readable. |
+| `legend([{colour,label}])` | A compact label key. Multiple keys within a beat are combined. |
+| `stamp(selector,text)` | A short, angled status stamp such as `SOLD`. |
+| `tint(selector,colour,{legendLabel})` | A translucent building overlay with an optional numbered label and matching legend entry. |
+
+The canvas draws explanatory text separately from the city opacity. Place important conclusions in narration as well. Numeric animation frames, the number of buildings, light intensity, agents and camera distances illustrate change. Only the stated figures and chart labels represent course data.
+
+
 
 ## API
 
@@ -60,10 +161,13 @@ Serve the files over HTTP or HTTPS. Give the container nonzero dimensions. Its t
 | Option | Default | Effect |
 | --- | --- | --- |
 | `mode` | `"background"` | Background uses 35% city opacity, heavier fog and no pointer interception. Fullscreen uses full city opacity and enables canvas pointer events. The independent HUD remains at full opacity in both modes. |
+| `narration` | follows `caption` | In fullscreen, show the guided panel, step label and controls. Set to `false` for host text. A guided step replaces the classic caption. Background mode always delegates narration to the host. |
+| `chapter` | `true` | Show a skippable three-second chapter card on entering a different guided scene with the panel enabled. |
+| `autoAdvance` | `false` | Continue to the next step after the last beat while playing. |
 | `minimap` | `false` | Show a clickable overview in the upper left during roaming. |
 | `districtLabels` | `false` | Project district names onto the overview in a single camera view. |
 | `roamControls` | `true` | Show Walk / Orbit and Reset buttons while roaming. |
-| `caption` | `true` | Set to `false` to suppress the engine's entire fullscreen caption. |
+| `caption` | `true` | Controls the original caption for steps without beats and the default for narration. |
 | `widget` | `true` | The corner widget appears only for a numbered quadrant. Set to `false` to hide it. |
 | `widgetLabels` | `null` | Four short strings in I, II, III, IV order, starting at top right and proceeding counterclockwise. For example, `["Actors","Power","Process","Outcome"]`. Use `null` to restore the original 4Q labels. |
 | `tagScale` | `1` | Adjusts tag and meter text and box height. Range 0.55–2.5. |
@@ -155,56 +259,12 @@ Roaming takes control of the camera only. Step changes continue to animate the c
 
 ## Authoring another course
 
-This example runs after the engine with or without the real estate pack. Register it in a separate classic script. Wrap pack variables in a function so that only `window.CityStage` is exposed.
-
-```js
-(function (city) {
-  const {crowd, banner, boundary, ghost, highlight, meter, build} = city.actions;
-
-  city.extend({
-    buildingTypes: {
-      council: {floors: 5, colour: '#845846', trim: '#ead7ab', roof: 'civic'}
-    },
-    landmarks: {townHall: {lot: 'lot:5:4', type: 'council'}},
-    districts: {ward: {lots: ['townHall', 'lot:4:4', 'lot:3:4']}}
-  });
-
-  city.define({
-    id: 'governance-hearing',
-    title: 'Who shapes the plan?',
-    steps: [
-      {
-        id: 'hearing', label: 'Residents gather at the council chamber.',
-        quadrant: null, camera: {focus: 'ward', zoom: 1, angle: 22},
-        actions: [
-          boundary('ward', 'Hearing area'), ghost('lot:4:4'),
-          crowd('townHall', 'protest'), banner('townHall', '{voices} speakers')
-        ],
-        numbers: {voices: 16}
-      },
-      {
-        id: 'vote', label: 'The council approves the first phase.',
-        quadrant: null, camera: {focus: 'ward', zoom: 1.1, angle: 15},
-        actions: [
-          highlight('focal:2', 'good'), crowd('townHall', 'meeting'),
-          build('lot:4:4', 'apartment', 0.45),
-          meter('townHall', 0.64, 'Support {share}', 'good')
-        ],
-        numbers: {share: '64%'}
-      }
-    ]
-  });
-})(window.CityStage);
-```
-
-After mounting, call `CityStage.play('governance-hearing', {step:'hearing'})`. The protest, planned volume and boundary disappear when the vote step replaces them.
-
 ### Step rules
 
 - Give each scene a unique ID and title. Give each step an ID unique within its scene, a label, a quadrant from 1 to 4 or `null`, a camera, an action list and a numbers object. Use plain JSON-compatible data.
 - Every step describes a **complete destination** relative to the seeded city. Include an action again if its effect should persist. Actions execute in order. Later property changes take precedence, so put `lights` after `build` to override a new building's occupancy. Tags and independent effects can coexist.
 - Camera focus accepts a district, landmark or lot ID. Zoom 1 uses the default fit, and higher values move closer. Angle sets the horizontal bearing in degrees. The camera looks down about 35° and widens to fit active anchors. An optional `camera.compare` array of two `{focus,title,zoom,angle}` objects opens paired views, as used in `mppc`.
-- Optional `duration` is in seconds, clamped to 1.5–3. Reduced motion uses a short fade, a static camera between changes, fixed flow routes and no falling snow, smoke or moving tokens.
+- An ordinary step transition uses `duration` in seconds, clamped to 1.5–3. Within a guided step, movement is kept shorter than the beat. Reduced motion uses a short fade, a static camera between changes, fixed flow routes and no falling snow, smoke or moving tokens.
 - Write `{rent}` or another key inside tag text. `step.numbers` supplies defaults, and `play(..., {numbers})` overrides them. Unused keys become extra tags. A meter can use a numeric placeholder for its value, such as `meter('bank','{ratio}','Share {share}')`. Keep that numeric ratio separate from formatted display text. A new play without overrides restores the defaults.
 
 ### Selectors and extensions
@@ -222,7 +282,7 @@ After mounting, call `CityStage.play('governance-hearing', {step:'hearing'})`. T
 Seven grid positions are reserved for the square, church and railway hall. They are `lot:7:5`, `lot:8:5`, `lot:7:4`, `lot:6:3`, and columns 0–2 on row 8. The engine also exposes groups such as `front`, `bank`, `homes`, `core`, `fringe`, `plots`, `plan`, `starts`, `known` and `surprise`. District membership is geographic and stays stable through conversions.
 
 - Built-in types include `terrace`, `housing`, `apartment`, `office`, `bank`, `shop`, `new`, `site`, `vacant` and `demolished`. Custom types can set `floors`, `height`, `width`, `depth`, `colour`, `trim`, `window`, `occupancy` and `roof` (`flat`, `gable` or `civic`). The built-in geometry kit keeps each building inside a lot.
-- Landmarks replace the default building on an existing lot and expose another selector for it. Specify `{lot,type}` or `{i,j,type}`. The real estate pack adds a municipal hall and project-specific building types.
+- Landmarks replace the default building on an existing lot and expose another selector for it. Specify `{lot,type}` or `{i,j,type}`. The real estate pack adds a municipal hall and project-specific building types, including `logistics`.
 - District definitions accept `{lots:[...]}`, `{selector:'homes'}` or inclusive `{bounds:[minColumn,minRow,maxColumn,maxRow]}`. Avoid cycles. Extensions are shared by all packs in a window, so choose distinct names. Unknown lot actions have no effect. Invalid camera targets and unknown building types throw when requested.
 
 ### Action vocabulary
@@ -255,284 +315,383 @@ Additional pack helpers include `scaffold(selector)`, `grey(selector,value)`, `q
 
 ## Scene catalogue
 
-Each table gives the exact step ID, active quadrant, on-screen label and default numeric keys. Steps are in playback order. **I** is the space market, **II** the asset market, **III** construction and **IV** stock adjustment. A dash in the quadrant column means the step has no active quadrant.
-
+**I** covers space and rent, **II** asset prices, **III** construction and **IV** changes in stock. Steps appear in playback order. Each row gives the exact label and the focus of the walkthrough. Source labels and figures come from the supplied course brief. The city is schematic. The buildings do not identify actual locations in the cited studies.
 
 ### 1. `q4-demand-up` — Demand for space rises
 
-| Step ID | 4Q | Label | Number keys |
+Follow a rent increase through prices, building and the eventual expansion of supply.  
+Geltner et al. 2007
+
+| Step ID | 4Q | Step title | Walkthrough |
 | --- | --- | --- | --- |
-| `arrivals` | I | More households and firms fill space. Rents rise. | `rent`, `occupancy` |
-| `values` | II | Higher rent lifts asset prices at the same cap rate. | `price`, `yield` |
-| `starts` | III | Higher values make new construction viable. | `starts` |
-| `delivery` | IV | Completed buildings increase the available stock. | `stock` |
-| `settle` | I | Rents ease back towards replacement cost. | `rent` |
+| `arrivals` | I | Demand for space | More users want space here. Watch the space market in quadrant I. The existing stock has to meet that extra demand first. With more demand for the same space, rents rise. |
+| `values` | II | Capitalising rent | In the asset market, buyers value the rent the property can earn. Divide rent by the cap rate to get price. At the same cap rate, higher rent raises the price. |
+| `starts` | III | Construction responds | Higher property prices reach the construction market in III. Building becomes more attractive as prices rise. More projects start, but the new space is still being built. |
+| `delivery` | IV | Stock adjustment | Follow the new construction into the stock adjustment quadrant. Completion turns construction into additional space. The available stock has grown in response to demand. |
+| `settle` | I | Replacement-cost rent | The extra stock changes the space market in I. The larger supply takes pressure off rents. In the long run rent moves back towards replacement-cost rent. |
 
-### 2. `q4-demand-down` — Telework reduces office demand
+### 2. `q4-demand-down` — Telework and office demand
 
-| Step ID | 4Q | Label | Number keys |
+Telework reduced office demand while transactions stayed unchanged.  
+Bergeaud et al. 2023
+
+| Step ID | 4Q | Step title | Walkthrough |
 | --- | --- | --- | --- |
-| `telework` | I | Offices empty as firms take less space. Rents fall. | `rent` |
-| `markdown` | II | Lower office rents reduce asset values. | `price` |
-| `retreat` | III | Developers cancel starts and remove cranes. | `starts` |
-| `sticky-stock` | IV | Stock barely shrinks. Vacant offices remain. | `vacancy`, `stock` |
+| `telework` | I | Office demand shifts | Telework reduces the demand for office space in I. More offices stand vacant as users need less space. Retail was unaffected. The demand shift was specific to offices. |
+| `markdown` | II | Office valuations | Office valuations fell as demand for space weakened. The price fall fits an expected shock lasting about 16 years. Transaction volume stayed unchanged, consistent with a demand shift. |
+| `retreat` | III | Fewer starts | Lower office values weaken the incentive to build in III. Office construction fell by about 20%. The contraction concerns construction, while transaction volume held steady. |
+| `sticky-stock` | IV | Vacant office stock | Stock adjustment concerns the space already standing here. Lower construction means fewer additions to that stock. The office demand shock shows up in higher vacancy. |
 
-### 3. `capital-qe` — Bond purchases and real estate prices
+### 3. `capital-qe` — Bond purchases and property values
 
-| Step ID | 4Q | Label | Number keys |
+Bond buying can raise asset prices even when demand for space stays the same.  
+Lecture 4 · Lizieri
+
+| Step ID | 4Q | Step title | Walkthrough |
 | --- | --- | --- | --- |
-| `bids` | II | QE lowers cap rates. Investors bid up prices. | `yield`, `price` |
-| `pipeline` | III | Cheaper capital brings more projects forward. | `starts` |
-| `expansion` | IV | New supply arrives while demand stays flat. | `stock` |
-| `oversupply` | I | Extra space raises vacancy and pushes rents down. | `vacancy`, `rent` |
+| `bids` | II | Search for yield | The ECB buys bonds. Bond yields fall as more capital and credit become available. Investors search for yield. Lizieri links excess global capital to lower rates and higher asset prices. In II the cap rate falls, so dividing the same rent by that rate gives a higher price. |
+| `pipeline` | III | Investment and building | Higher prices make construction more attractive. The asset market now stimulates new building in III. Construction increases even though space demand is stable. |
+| `expansion` | IV | More stock | Construction feeds the stock adjustment process in IV. Completed buildings add to the existing stock. Space supply has grown without a matching increase in demand. |
+| `oversupply` | I | Excess space | More space competes for unchanged demand in I. A larger share of space stands vacant. Oversupply pushes rents down, reversing the initial upward pressure on values. |
 
 ### 4. `costs-up` — Construction costs rise
 
-| Step ID | 4Q | Label | Number keys |
+Higher costs reduce building at every price and eventually raise rents and prices.  
+Lecture 6 · Exam example
+
+| Step ID | 4Q | Step title | Walkthrough |
 | --- | --- | --- | --- |
-| `pause` | III | Higher costs stop cranes and deter new starts. | `cost`, `starts` |
-| `withdrawals` | IV | Old buildings leave the stock faster than delivery. | `stock` |
-| `scarcity` | I | Scarcer space commands higher rents. | `rent` |
-| `repricing` | II | Rising rents lift the value of standing buildings. | `price` |
+| `pause` | III | Cost shock | Dutch construction costs roughly doubled between 2000 and 2023. At a given property price, higher costs leave less scope to build. In III, less construction takes place at every price. |
+| `withdrawals` | IV | Stock shrinks | Less construction reaches the stock adjustment quadrant. New building no longer replaces all the withdrawn space. Withdrawals exceed additions, so total stock shrinks. |
+| `scarcity` | I | Scarcity rent | The space market now has less stock to offer. Scarcer space puts upward pressure on rent. Rent rises in I after the cost shock in III. |
+| `repricing` | II | Value of existing space | Higher rents enter the asset market in II. Value depends on rent divided by the cap rate. At an unchanged cap rate, the rent increase raises property prices. |
 
-### 5. `energy-label` — A minimum energy label for offices
+### 5. `energy-label` — Office energy labels
 
-| Step ID | 4Q | Label | Number keys |
+Energy standards affect which offices can be used, while labels and location relate to rent.  
+Lecture 5 · Kok & Jennen 2012
+
+| Step ID | 4Q | Step title | Walkthrough |
 | --- | --- | --- | --- |
-| `closure` | IV | D–G offices close. Only A–C space stays in use. | — |
-| `compliant` | I | Tenants compete for A–C offices. Rents rise. | `rent`, `rentC` |
-| `spread` | II | Values reflect a green premium and a brown discount. | `premium`, `discount` |
-| `retrofit` | III | Retrofitting begins and new efficient offices rise. | — |
+| `closure` | IV | Minimum label C | Since 2023, offices of at least 100 m² need label C or better. A label D or worse falls below that minimum. The rule limits usable office stock in IV. |
+| `compliant` | I | Rent and efficiency | Compare office rents across energy labels in the space market. Kok and Jennen found rents about 6–6.5% lower for offices rated D or worse. Each extra kilometre from a train station was associated with about 13% lower rent. |
+| `spread` | II | Rent and asset value | A rent difference matters when buyers capitalise income in II. Compare the offices at the same cap rate. Lower rent then implies a lower value. The measured discount was on rent. |
+| `retrofit` | III | Energy standards over time | EPBD IV dates from 2024. Follow the minimum standards over time. The minimums for 2030 and 2033 matter for construction planning. The longer-term target is emission-free buildings by 2050. |
 
-### 6. `zoning-inelastic` — Strict zoning and slow permits
+### 6. `zoning-inelastic` — Housing supply and regulation
 
-| Step ID | 4Q | Label | Number keys |
+When supply responds weakly, regulation can leave less housing and more volatile prices.  
+CPB 2017 · Glaeser & Gyourko 2018
+
+| Step ID | 4Q | Step title | Walkthrough |
 | --- | --- | --- | --- |
-| `pressure` | I | Demand rises against supply elasticity of 0.10. | `rent`, `elasticity` |
-| `permits` | III | The plan boundary blocks starts. Permits queue. | `permits` |
-| `limited` | IV | Only one site opens. Stock hardly grows. | `stock` |
-| `gap` | II | Prices climb far above construction cost. | `price`, `cost` |
+| `pressure` | I | Supply elasticity | Supply elasticity describes how strongly supply responds to prices. The Netherlands had a supply elasticity of 0.10 over 1995–2007. That weak response limits how much extra space can meet demand. |
+| `permits` | III | Institutional constraints | CPB attributes the Dutch supply response to institutions. Compare supply elasticities in the Netherlands, the UK and Germany for 1995–2007. The Dutch construction response was the weakest of the three. |
+| `limited` | IV | A smaller stock | Regulation can restrict additions to housing stock. The outlines show space that has yet to become stock. Glaeser and Gyourko link regulation to a smaller housing stock. |
+| `gap` | II | Higher and more volatile prices | A smaller stock leaves less scope to absorb demand changes. Regulated markets have higher housing prices. Prices are also more volatile when supply responds weakly. |
 
 ### 7. `stalled-sites` — Why zoned land can stay empty
 
-| Step ID | 4Q | Label | Number keys |
+Planning capacity alone cannot turn a site into completed homes.  
+Lecture 6
+
+| Step ID | 4Q | Step title | Walkthrough |
 | --- | --- | --- | --- |
-| `zoned` | III | Zoning allows homes, but plots are still empty. | `capacity` |
-| `barriers` | III | Protected species and site problems delay work. | — |
-| `overpaid` | II | Land price exceeds residual value. The developer waits. | `landPrice`, `landValue` |
-| `release` | III | Owners bank land and release one plot at a time. | — |
+| `zoned` | III | Plan capacity | This site has space for housing in the plan. Construction needs that capacity before it can proceed. Capacity alone cannot guarantee that homes will be built. |
+| `barriers` | III | Procedures and site problems | Policies and procedures can hold up construction. Protected species are one example of a procedural barrier. A problem with the site itself can also prevent a start. |
+| `overpaid` | II | Financial feasibility | A project also needs to be financially feasible. Compare the land price with the residual land value. Overbidding leaves the land price above that value and can stall development. |
+| `release` | III | Land banking | A landowner may be unwilling to build, or willing but unable. In Rijnenburg, Utrecht, BPD owns 18%, Amvest 8% and Bouwinvest 7%. Land banking lets owners release sites gradually, slowing construction. |
 
 ### 8. `hysteresis` — The lasting effects of a crisis
 
-| Step ID | 4Q | Label | Number keys |
+Construction capacity can fall quickly and take much longer to recover.  
+Lecture 6
+
+| Step ID | 4Q | Step title | Walkthrough |
 | --- | --- | --- | --- |
-| `crash` | II | Prices fall and cranes leave quickly. | `price`, `starts` |
-| `recovery` | II | Prices recover before the construction workforce. | `price` |
-| `lag` | III | With workers gone, construction restarts slowly. | — |
-| `shortage` | I | A lasting shortage keeps rents high. | `rent` |
+| `crash` | II | The post-2008 shock | After 2008, permits fell by more than half. A sharp contraction can damage construction capacity. This loss of capacity helps explain hysteresis, a lasting effect of the shock. |
+| `recovery` | II | A slow recovery | Permit numbers recovered only slowly after the fall. A recovery in the market still faces the loss of construction capacity. Hysteresis means the earlier downturn still shapes what can be built. |
+| `lag` | III | Construction capacity | Construction needs workers to restore capacity. Job vacancies and higher wages signal the strain on capacity. Supply therefore recovers more slowly than it fell. |
+| `shortage` | I | Asymmetric elasticity | A sharp fall in supply can leave less space available. A recovery in demand meets supply that is still slow to respond. This difference between contraction and recovery is asymmetric elasticity. |
 
 ### 9. `transformation` — From offices to homes
 
-| Step ID | 4Q | Label | Number keys |
-| --- | --- | --- | --- |
-| `empty` | I | Vacant offices earn little rental income. | — |
-| `convert` | II | Housing value covers office value plus conversion cost. | `home`, `office`, `cost` |
-| `rebuild` | III | The second site is demolished and rebuilt. | — |
-| `move-in` | IV | Residents move into both buildings. | `residents`, `occupancy` |
+Compare what housing can sell for with the value and costs of each conversion route.  
+Lecture 6
 
-### 10. `retail-agglomeration` — The shopping street
-
-| Step ID | 4Q | Label | Number keys |
+| Step ID | 4Q | Step title | Walkthrough |
 | --- | --- | --- | --- |
-| `footfall` | I | Shoppers cluster in the core. Edges are quieter. | — |
-| `online` | I | Online shopping grows. Edge shops close first. | — |
-| `adapt` | IV | The core survives. Edge shops become homes. | — |
+| `empty` | I | A change of use | Consider this office as a candidate for housing. The building and its location shape the transformation decision. Compare the two uses in their respective markets. |
+| `convert` | II | Conversion threshold | Start with the value of the office in the asset market. Add the cost of transforming the building into homes. Conversion is feasible when the house price meets or exceeds this sum. |
+| `rebuild` | III | Demolition and construction | A second route removes the office before building housing. Add demolition and construction costs to the office value. The house price must cover that full sum for rebuilding to be feasible. |
+| `move-in` | IV | Change in the stock | A completed transformation changes the mix of space in IV. The same location now supplies housing in place of office space. Which route works depends on the building, the location and the market. |
+
+### 10. `retail-agglomeration` — The geography of shop closures
+
+Closures concentrate in less central, less connected locations with fewer shops nearby.  
+Kickert et al. 2020
+
+| Step ID | 4Q | Step title | Walkthrough |
+| --- | --- | --- | --- |
+| `footfall` | I | Retail agglomeration | Agglomeration describes the clustering of shops in a place. Compare that central cluster with more isolated shops. Closures concentrate where shops are less clustered. |
+| `online` | I | Centrality and connections | Location matters in the retail space market. Closures concentrate in less central locations. Less connected locations also face more closures. |
+| `adapt` | IV | The changing retail stock | In The Hague, the number of establishments fell by 50%. The fall was 68% in Birmingham and 87% in Detroit. Across the retail stock, centrality, clustering and connections help explain where closures concentrate. |
 
 ### 11. `rental-sell-off` — Rental homes for sale
 
-| Step ID | 4Q | Label | Number keys |
-| --- | --- | --- | --- |
-| `for-sale` | II | Investors list rental homes one by one. | — |
-| `tenure` | IV | Sales to owner-occupiers shrink the rental stock. | `stock` |
-| `remaining` | I | Rents rise on the remaining rental homes. | `rent`, `change` |
+Individual sales move homes between tenures and change the supply available to renters.  
+Capital Value 2026 · Lecture 2
 
-### 12. `flood-shock` — A flood reveals climate risk
-
-| Step ID | 4Q | Label | Number keys |
+| Step ID | 4Q | Step title | Walkthrough |
 | --- | --- | --- | --- |
-| `inundation` | IV | Floodwater spreads beyond the mapped risk zone. | — |
-| `new-news` | II | Prices fall most where flooding was unexpected. | `inside`, `outside` |
-| `risk` | II | A risk premium raises cap rates and occupancy falls. | `yield`, `occupancy` |
+| `for-sale` | II | Investor sales | The Dutch housing stock totals 8.27 million homes. Owner-occupiers account for 57%, housing associations 28.2% and investors 14%. Investors sold 26,180 homes one by one on the asset market. |
+| `tenure` | IV | Rental supply | A sale to an owner-occupier removes a home from rental supply. Among developers, 44% switched from rental to owner-occupied homes. Meanwhile, €27 billion of investor capital was waiting. |
+| `remaining` | I | Non-regulated rents | In 2025 supply fell by 22% in the non-regulated rental market. Fewer homes were available to renters in this segment. Non-regulated rents rose by 7.7% in 2025. |
+
+### 12. `flood-shock` — Flood risk and new information
+
+A flood can reveal risk even outside the official floodplain.  
+Holtermans et al. 2024
+
+| Step ID | 4Q | Step title | Walkthrough |
+| --- | --- | --- | --- |
+| `inundation` | IV | Exposure of existing stock | Locate the official floodplain within the existing stock. Floodwater can also reach properties outside the mapped zone. Unexpected exposure gives the market new information about risk. |
+| `new-news` | II | Price effects after flooding | Prices fell 4.9% after Hurricane Harvey. After Hurricane Sandy the fall was 8.1%. The largest falls were outside the official floodplain, where the risk was new news. |
+| `risk` | II | Two transmission channels | In New York the risk premium raised cap rates. A higher cap rate reduces asset value at the same rent. In Texas the space demand channel showed up in lower occupancy. |
 
 ### 13. `market-clearing` — Long-run equilibrium
 
-| Step ID | 4Q | Label | Number keys |
+The four markets fit together when construction just replaces withdrawals.  
+Geltner et al. 2014
+
+| Step ID | 4Q | Step title | Walkthrough |
 | --- | --- | --- | --- |
-| `rent` | I | Demand matches the space available at this rent. | `rent` |
-| `capitalise` | II | Capitalised rent determines the asset price. | `rent`, `yield`, `price` |
-| `replace` | III | Construction just replaces withdrawals. | — |
-| `balance` | IV | Net stock change is zero. The 4Q rectangle closes. | `net` |
+| `rent` | I | Space market feedback | Start the four-quadrant model with rent in the space market. When supply exceeds demand, rents fall. This rent adjustment starts a negative feedback loop. |
+| `capitalise` | II | The asset market link | The asset market translates rent into price. Divide the rent by the cap rate to close this side of the rectangle. At a fixed cap rate, lower rent gives a lower price. |
+| `replace` | III | Replacement construction | Lower prices lead to less construction in III. Less building helps correct oversupply. That is negative feedback. Positive feedback instead reinforces the change and can create a spiral. |
+| `balance` | IV | The rectangle closes | In equilibrium, construction just replaces withdrawals. The two flows cancel, keeping the stock constant. The unchanged stock links back to rent and closes the four-quadrant rectangle. |
 
 ### 14. `idle` — December evening
 
-| Step ID | 4Q | Label | Number keys |
+| Step ID | 4Q | Step title | Walkthrough |
 | --- | --- | --- | --- |
-| `evening` | — | Evening on the canal | — |
+| `evening` | — | Evening on the canal | Ambient city life without narration. |
 
 ### 15. `special-good` — Why real estate is a special good
 
-| Step ID | 4Q | Label | Number keys |
+Immobility and longevity shape how property is traded and supplied.  
+Lecture 1
+
+| Step ID | 4Q | Step title | Walkthrough |
 | --- | --- | --- | --- |
-| `fixed` | IV | A canal house stays put for generations. Its location goes with it. | — |
-| `asset` | II | Owners trade the right to future rents while the building stays put. | `rent`, `price` |
-| `thin` | II | Only one similar sale is visible. A valuer estimates the rest. | `price` |
-| `slow` | I | More households arrive before builders can add homes. | `rent`, `stock` |
+| `fixed` | IV | Immobility and heterogeneity | A building is fixed to a particular location. A building elsewhere has a different location, even if it looks similar. That makes the property stock heterogeneous. |
+| `asset` | II | Longevity and ownership | Real estate lasts a long time. A long-lived building can change owners while remaining in place. Trading ownership of that durable property creates an asset market. |
+| `thin` | II | A thin market | Few transactions make the property market thin and less transparent. When sale prices are scarce, participants rely on valuations and intermediaries. Limited transparency also leaves room for opportunism. |
+| `slow` | I | Inelastic supply | Space is tied to its location, so buildings cannot move to meet demand elsewhere. Long-lived buildings also remain part of the existing stock. These features make the supply of space inelastic. |
 
-### 16. `segmentation` — Local rents and global capital
+### 16. `segmentation` — Local rents and capital markets
 
-| Step ID | 4Q | Label | Number keys |
+The space market is segmented by place and use, while assets trade within the capital market.  
+Geltner et al. 2007
+
+| Step ID | 4Q | Step title | Walkthrough |
 | --- | --- | --- | --- |
-| `submarkets` | I | Office, housing and retail tenants bid in different submarkets. | `office`, `shop`, `home` |
-| `local` | I | Station commuters bid for nearby homes. The canal market changes little. | `rent`, `change` |
-| `global` | II | A foreign fund and a Dutch bank compete for the same Utrecht office. | `price` |
+| `submarkets` | I | Functional segmentation | Housing and offices meet different needs in the space market. Retail and logistics are distinct functional segments too. A space market therefore depends on the use of the property. |
+| `local` | I | Geographic segmentation | A space market is also local. Compare housing at different locations to isolate geographic segmentation. Location and function together define the relevant space market. |
+| `global` | II | Capital market integration | Switch from using the space to investing in the asset. The property asset market is integrated with the capital market. Capital can connect properties across local space markets. |
 
-### 17. `kinked-supply` — The asymmetry of supply
+### 17. `kinked-supply` — The kink in housing supply
 
-| Step ID | 4Q | Label | Number keys |
+Growth and decline have very different effects on rents because the existing stock persists.  
+Geltner et al. 2007, p. 8
+
+| Step ID | 4Q | Step title | Walkthrough |
 | --- | --- | --- | --- |
-| `upswing` | I | Demand rises against fixed short-run stock. Rent jumps. | `rent`, `cost` |
-| `delivery` | IV | Construction adds units until rent returns to replacement cost. | `stock`, `rent` |
-| `downswing` | I | Demand falls. Rents crash below replacement cost. | `rent` |
-| `kink` | IV | No new starts, yet the completed homes stay in place. | `stock`, `starts` |
+| `upswing` | I | The replacement-cost threshold | When demand grows against a fixed stock, rent rises. The flat part of the supply curve is at replacement-cost rent. For a cost of $200/SF and a rate of 8%, replacement-cost rent is $16/SF. |
+| `delivery` | IV | Construction absorbs growth | At replacement-cost rent, new buildings can add space. New construction increases the stock available to meet demand. Growth therefore brings little long-run increase in real rent. |
+| `downswing` | I | Demand declines | Now demand falls while the buildings remain. At the existing stock the supply curve is vertical. Rent absorbs the shock and can fall quickly and severely. |
+| `kink` | IV | Asymmetric supply | The kink joins vertical supply at the existing stock to flat supply at replacement-cost rent. Growth can bring new construction and a larger stock. Decline leaves that stock in place, so rents fall much more sharply. |
 
-### 18. `boom-bust` — Forecasts and the construction cycle
+### 18. `boom-bust` — How a boom sets up a bust
 
-| Step ID | 4Q | Label | Number keys |
+Myopic forecasts can turn capital inflows into more building than the space market can absorb.  
+Geltner et al. 2014
+
+| Step ID | 4Q | Step title | Walkthrough |
 | --- | --- | --- | --- |
-| `expectations` | II | Developers extrapolate rising prices into next year. | `price`, `forecast` |
-| `reinforce` | II | Rising bids attract more capital. The boom reinforces itself. | `price` |
-| `rush` | III | Builders all respond to the same signal. Delivery takes years. | `starts` |
-| `late` | IV | The pipeline opens after demand has cooled. Vacancy rises. | `vacancy` |
-| `correction` | II | Excess stock brings prices and starts down. This is negative feedback. | `price` |
+| `expectations` | II | Capital inflow | Capital enters the property asset market. An inflow can push property prices higher. Myopic forecasts project the current boom forward. |
+| `reinforce` | II | Positive feedback | Rising prices make the optimistic forecast look plausible. Optimism encourages more investment in the boom. The response reinforces the initial change. This is positive feedback. |
+| `rush` | III | Building boom | The capital inflow now affects construction in III. Builders act on forecasts that extend the boom. If many projects go ahead, construction can exceed what users need. |
+| `late` | IV | Supply arrives | Completed projects enter the stock together. The expanded stock can exceed demand for space. Oversupply puts downward pressure on rent. |
+| `correction` | II | Negative feedback | Falling rents reduce asset prices at the same cap rate. Lower prices weaken the incentive to build. This is negative feedback. Myopic investment during the boom helped create the bust. |
 
-### 19. `interest-up` — Interest rates and property values
+### 19. `interest-up` — A higher cap rate
 
-| Step ID | 4Q | Label | Number keys |
+A rise in the cap rate can stop building even before rents change.  
+Lecture 4
+
+| Step ID | 4Q | Step title | Walkthrough |
 | --- | --- | --- | --- |
-| `baseline` | II | The office earns €200 per m². At 4%, its capital value is €5,000. | `rent`, `yield`, `price` |
-| `reprice` | II | The cap rate rises to 5%. The same income now buys less value. | `rent`, `yield`, `price` |
-| `halt` | III | Selling prices fall below delivery cost. New starts stop. | `price`, `cost` |
-| `tight` | I | With fewer completions, occupancy and rent rise later. | `rent`, `occupancy` |
+| `baseline` | II | Hold rent constant | Start with a fixed rent in the asset market. The cap rate is the denominator in the price calculation. Raise the cap rate while leaving the rent unchanged. |
+| `reprice` | II | Price falls | The property still earns the same rent. Dividing by a larger cap rate produces a smaller value. The price drop starts in the asset market in II. |
+| `halt` | III | The construction threshold | Compare the lower property price with the cost of construction. Below cost the price cannot cover new building. Construction stops in III. |
+| `tight` | I | Later rent pressure | With building at a standstill the stock stagnates. The space market has no extra supply from construction. Rents rise later, after the initial asset market shock. |
 
-### 20. `valuation` — Three ways to value an office
+### 20. `valuation` — Three approaches to value
 
-| Step ID | 4Q | Label | Number keys |
+A valuer can examine income, transactions or replacement costs to assess market value.  
+Lecture 5
+
+| Step ID | 4Q | Step title | Walkthrough |
 | --- | --- | --- | --- |
-| `visit` | I | A valuer inspects a Utrecht office and checks its rent roll. | `rent` |
-| `income` | II | Subtract operating expenses, then divide net operating income by the cap rate. | `expenses`, `noi`, `yield`, `price` |
-| `sales` | II | Three nearby transactions bracket the income estimate. | `a`, `b`, `c` |
-| `cost` | II | Rebuild cost less depreciation plus land gives €4.7 million. | `cost`, `wear`, `land` |
-| `report` | II | The report gives most weight to income and comparable sales. | `price`, `cost` |
+| `visit` | I | The market value test | Start at the property and identify the rent it earns in the space market. Market value assumes a willing buyer and seller dealing at arm’s length. The property must be properly marketed and neither party compelled to transact. |
+| `income` | II | Income approach | Direct capitalisation divides net operating income, or NOI, by the cap rate. An NOI of 500,000 divided by 5% gives a value of 10,000,000. The discounted cash flow approach also accounts for the exit value. |
+| `sales` | II | Comparative approach | The comparative approach uses transactions as evidence of value. Look for transactions involving comparable properties. Compare those transactions with the office being valued. |
+| `cost` | II | Cost approach | The cost approach starts with the cost of rebuilding the property. Deduct technical, economic and functional depreciation. Add land value to complete the cost approach, used for special or incourant property. |
+| `report` | II | Price, cost, value and worth | Keep the observed transaction price separate from the cost of rebuilding. Market value asks what willing parties would agree after proper marketing. Distinguish that market value from what the property is worth to a particular buyer. |
 
 ### 21. `four-asset-markets` — Four routes into real estate
 
-| Step ID | 4Q | Label | Number keys |
+Investors can hold real estate through private or public equity and debt.  
+Lecture 4 · Hudson-Wilson et al. 2005 · Van Gool 2016
+
+| Step ID | 4Q | Step title | Walkthrough |
 | --- | --- | --- | --- |
-| `equity` | II | The fund buys buildings directly and REIT shares on an exchange. | — |
-| `debt` | II | It also buys private bank loans and publicly traded bonds. | — |
-| `mix` | II | The fund spreads its capital equally across the four markets. | — |
-| `shock` | II | Only REITs fall. A quarter-weight exposure cushions the loss. | `shock`, `loss` |
+| `equity` | II | Equity investments | Private equity means investing in real property itself. Public equity gives exposure through REIT shares. Both routes are equity investments in the asset market. |
+| `debt` | II | Debt investments | Bank loans are the private debt route into real estate. Public debt includes CMBS, RMBS and bonds. Combining the equity and debt routes gives four real estate asset markets. |
+| `mix` | II | Reasons to hold property | Hudson-Wilson and colleagues identify lower portfolio risk and competitive returns as reasons to hold real estate. Inflation hedging and reflecting the investment universe are two more motives. Strong cash flow completes the five reasons. |
+| `shock` | II | Portfolio risk and return | Diversification depends on how returns move together. Real estate’s correlation was −0.050 with stocks and 0.375 with bonds. For 1995–2015, Van Gool reports Sharpe ratios of 0.9 for real estate, 0.7 for bonds and 0.3 for stocks. |
 
 ### 22. `leverage` — Leverage magnifies gains and losses
 
-| Step ID | 4Q | Label | Number keys |
+Subtract the same debt obligation from two alternative property values to see what equity receives.  
+Lecture 4
+
+| Step ID | 4Q | Step title | Walkthrough |
 | --- | --- | --- | --- |
-| `purchase` | II | Equity of 30 and fixed debt of 70 finance a building worth 100. | `equity`, `debt`, `price` |
-| `gross` | II | Before costs, a 10% price move changes equity by 10 ÷ 30, or ±33⅓%. | — |
-| `terms` | II | Assume a 2.7 financing cost and 16% tax on gains with equal loss relief. | `cost`, `tax` |
-| `upside` | II | A 10% rise nets 8.4 − 2.7 = 5.7 on 30 equity, a 19% return. | `price`, `gain` |
-| `downside` | II | From the same starting value, a 10% fall nets −8.4 − 2.7, or −37%. | `price`, `loss` |
+| `purchase` | II | Financing the purchase | Start with 30 of equity in the investment. Borrow another 70 to complete the purchase. Debt and equity together finance a property worth 100. |
+| `gross` | II | Two possible values | Compare two outcomes with the same initial purchase of 100. In the rising market the building is worth 110. In the alternative falling market it is worth 90. |
+| `terms` | II | Debt service | The lender charges 6% interest on the 70 borrowed. Principal plus interest leaves 74.2 owed in either market. Leverage is positive when the return exceeds the interest rate. |
+| `upside` | II | Positive leverage | Start with the higher property value of 110. Paying the lender 74.2 leaves equity of 35.8. Relative to the original 30, the equity gain is about 19%. |
+| `downside` | II | Negative leverage | Restart from the same purchase and let the value fall to 90. The same 74.2 is owed, leaving just 15.8 of equity. Measured against the original 30, that is an equity loss of about 47%. |
 
 ### 23. `regulated-marketization` — Amsterdam housing tenures
 
-| Step ID | 4Q | Label | Number keys |
-| --- | --- | --- | --- |
-| `turnover` | I | In this Amsterdam example, an eligible regulated home is re-let at a market rent. | `regulated`, `market` |
-| `buy-to-let` | II | Buy-to-let investors acquire homes and offer them to tenants. | — |
-| `leasehold` | III | The municipality tenders a leasehold site with a required tenure mix. | — |
-| `mix` | IV | The 100-home plan delivers 40 regulated, 40 middle-rent and 20 high-end homes. | `social`, `middle`, `high` |
+Follow how changes in tenancy, ownership and leasehold policy reshape Amsterdam’s housing market.  
+Hochstenbach & Ronald 2020
 
-### 24. `housing-obstacles` — Five obstacles on a Dutch housing site
-
-| Step ID | 4Q | Label | Number keys |
+| Step ID | 4Q | Step title | Walkthrough |
 | --- | --- | --- | --- |
-| `grid` | III | A full substation leaves planned homes without a grid connection. | — |
-| `nitrogen` | III | Nearby protected nature makes nitrogen deposition a planning issue. | — |
-| `noise` | III | Road noise places part of the site inside a noise contour. | — |
-| `spray` | III | A buffer from crop spraying further reduces the usable area. | — |
-| `trust` | — | A broken agreement stalls the project even after technical fixes. | — |
+| `turnover` | I | Liberalisation at turnover | Amsterdam has social housing association rentals, private rentals and owner-occupied homes. Private renting includes regulated and liberalised homes. A change of tenant can allow liberalisation. Liberalised renting grew from 4.8% to 15.4% between 2007 and 2019. |
+| `buy-to-let` | II | Ownership changes | Housing associations can sell homes from their social stock. Buy-to-let moves a purchased property into private renting. Private renting grew from about 22% to more than 28%. |
+| `leasehold` | III | Leasehold on new housing | Amsterdam uses leasehold to shape the mix of new housing. The new-build split assigns 40% to social rent and 40% to the middle segment. The remaining 20% is high end. The middle segment is about €700–1,000. |
+| `mix` | IV | The tenure mix | Compare the social, middle and high-end parts of the new stock. Read the leasehold shares from the chart. The buildings mark categories. Existing homes can still change tenure at turnover or sale. |
+| `rules` | I | State promotion and rental rules | The state promoted the growth of liberalised renting. The points system includes WOZ value when assessing housing. The landlord levy also formed part of the rules affecting the rental sector. |
+| `tensions` | IV | Three policy tensions | The first tension is between national politics and local housing policy. The second concerns new construction versus changes in existing homes. The third is timing. Tenant turnover and new construction change the stock at different moments. |
+
+### 24. `housing-obstacles` — Obstacles to Dutch housing
+
+Government stimulates housing construction while restrictions, site conditions and fragile trust can hold it back.  
+Lecture 2
+
+| Step ID | 4Q | Step title | Walkthrough |
+| --- | --- | --- | --- |
+| `grid` | III | Grid congestion | Government aims to stimulate about one million homes over 2022–2030. Two thirds of that housing target should be affordable. Grid congestion can still block a housing site from proceeding. |
+| `nitrogen` | III | Nitrogen constraints | The construction target meets another constraint at this site. Nitrogen can restrict the planned development. This is one way restrictions can coexist with government support for housing. |
+| `noise` | III | Noise constraints | Noise can also restrict the use of land for homes. Compare the planned homes with the illustrated noise contour. The affected site faces a constraint on construction in III. |
+| `spray` | III | Spray zones and climate | A spray zone can limit where homes can be built. Climate is a further consideration for housing development. Both can restrict construction even when the site is planned for housing. |
+| `trust` | — | Trust and housing policy | Trust between the parties involved in building housing can be fragile. A loss of trust can hold up the project. Policy also works in both directions. The Affordable Rents Act and indexation caps restrict the market alongside government support. |
 
 ### 25. `retail-vacancy-owners` — Owners and empty shopfronts
 
-| Step ID | 4Q | Label | Number keys |
+An owner’s incentive to wait can keep a shop empty even when policies aim to reduce vacancy.  
+Talen & Park 2022
+
+| Step ID | 4Q | Step title | Walkthrough |
 | --- | --- | --- | --- |
-| `holdout` | I | An absentee owner waits for a higher rent while four shops stand empty. | `rent` |
-| `relief` | II | In this scenario, tax relief lowers the cost of holding shops empty. | `vacancy`, `relief` |
-| `temporary` | I | A pop-up and window art bring light and shoppers to a vacant unit. | — |
-| `fee` | I | With a vacancy fee, owners accept two leases. Four vacancies become two. | `vacancy` |
+| `holdout` | I | Holding out for rent | Demographic change and too much retail space can contribute to vacancy. Property owner behaviour stands out as the main mechanism. An absentee owner can keep a shop vacant while holding out for high rent. |
+| `relief` | II | Vacancy tax relief | Consider the owner’s incentive to leave this storefront empty. Vacancy tax relief rewards keeping the shop vacant. The relief makes holding out for high rent more attractive. |
+| `temporary` | I | Why vacancy can persist | A vacant shop still forms part of the available retail space. Waiting for higher rent can keep that space unused. A vacancy fee changes the incentive by attaching a cost to waiting. |
+| `fee` | I | The Arlington vacancy fee | Arlington charged a $400 vacancy fee. Charging for vacancy changes the payoff to the owner of an empty shop. Vacancies in Arlington halved in a year. |
 
 ### 26. `mppc` — Minimum profitable production cost
 
-| Step ID | 4Q | Label | Number keys |
+Compare the cost of producing housing profitably with prices in regulated coastal markets.  
+Glaeser & Gyourko 2018
+
+| Step ID | 4Q | Step title | Walkthrough |
 | --- | --- | --- | --- |
-| `cost` | III | Two Dutch towns face the same minimum profitable production cost per home. | `cost` |
-| `compare` | II | In A, price is near cost. In B, it is far higher on the same scale. | `cost`, `low`, `high` |
-| `constraint` | III | A permits more homes. A restrictive plan keeps B scarce and expensive. | `cost`, `low`, `high` |
+| `cost` | III | Building the benchmark | Minimum profitable production cost, or MPPC, starts with construction cost. Add land at no more than 20% and the builder’s margin. Together these amount to about 1.5 times construction cost. |
+| `compare` | II | Prices relative to MPPC | In 2013, 73.6% of US housing was near or below MPPC. Compare that benchmark with prices in regulated coastal markets. Coastal prices in those regulated markets were far above MPPC. |
+| `constraint` | III | Regulation and production | MPPC indicates the cost at which producing a home is profitable. Regulation can constrain construction even when prices exceed that benchmark. The comparison shows why the gap between price and production cost matters. |
 
 ### 27. `builders-oversupply` — Consolidation and excess building
 
-| Step ID | 4Q | Label | Number keys |
-| --- | --- | --- | --- |
-| `local` | III | Independent builders each control a few plots. | — |
-| `merge` | II | A single group acquires the smaller builders and their sites. | — |
-| `pipeline` | III | The merged group keeps crews working through the boom. | `homes` |
-| `unsold` | II | Too many homes arrive together. Unsold inventory forces a price cut. | `unsold`, `price` |
+Finance, mergers and debt helped large US homebuilders expand into oversupply.  
+Wissoker 2016
 
-### 28. `vertical-integration` — One developer across the value chain
-
-| Step ID | 4Q | Label | Number keys |
+| Step ID | 4Q | Step title | Walkthrough |
 | --- | --- | --- | --- |
-| `land` | II | One firm banks land before the plan is approved. | — |
-| `develop` | III | Its development team draws up a scheme and seeks permission. | — |
-| `construct` | III | An in-house contractor builds on the same land. | — |
-| `retain` | II | The firm retains the homes and collects rent over time. | `rent` |
-| `specialists` | III | Specialists can instead buy just one link and contract out the rest. | — |
+| `local` | III | US homebuilders | Start with the firms supplying new homes in the US. Separate homebuilders can combine through mergers. The combined firms account for a larger share of homebuilding. |
+| `merge` | II | Mergers and debt | Finance pushed the expansion of large builders through a focus on shareholder value. Builders used debt as well as mergers to expand. By 2006 the ten largest US homebuilders had reached a 42% share. |
+| `pipeline` | III | Finance and construction | Expansion by large builders feeds the construction pipeline. The pressure to deliver shareholder value encouraged continued expansion. New building can continue beyond what the market can absorb. |
+| `unsold` | II | Excess housing supply | Completed homes add to the housing stock. Building more than demand can absorb creates excess supply. Wissoker links this US oversupply in the 2000s to the financial pressure on builders. |
+
+### 28. `vertical-integration` — One developer across the chain
+
+Developers decide which activities to perform themselves and which to buy from others.  
+Meijer & Buitelaar 2023
+
+| Step ID | 4Q | Step title | Walkthrough |
+| --- | --- | --- | --- |
+| `land` | II | Land banking | Land is the first link in the developer’s make-or-buy decision. A developer can secure land through land banking. Control of land can serve a strategic goal of continuity. |
+| `develop` | III | Development | Development is a separate activity in the chain. The developer can organise this work internally or buy it from another party. Keeping activities together is vertical integration. |
+| `construct` | III | Construction | Construction brings another make-or-buy decision. Price advantages play only a minor role in integration. Transaction costs argue against integrating construction. |
+| `retain` | II | Long-term investment | Investment is another link in the development chain. The developer can retain the finished property as an investment. An external investor offers an alternative to integrating that activity. |
+| `specialists` | III | The make-or-buy decision | Compare land, development, construction and investment as separate links. Land banking and continuity are strategic motives for integration. A developer can integrate some links and buy construction from a specialist. |
 
 ### 29. `land-residual` — Residual land value
 
-| Step ID | 4Q | Label | Number keys |
+The sale price and construction cost determine the residual amount available for land.  
+Lecture 6 · Ricardo
+
+| Step ID | 4Q | Step title | Walkthrough |
 | --- | --- | --- | --- |
-| `sale` | II | Start with the expected sale price of a finished home. | `price` |
-| `subtract` | III | Subtract all non-land costs, including required profit, to find the land budget. | `price`, `cost`, `residual` |
-| `overbid` | II | A bid of €160k exceeds the €120k residual by €40k. | `price`, `cost`, `residual`, `bid` |
-| `wait` | III | The developer fences the site and waits for the gap to close. | `residual`, `bid` |
+| `sale` | II | Start with the house price | Start with the price P of the completed home. This price sets the amount available to cover construction and land. In Ricardo’s reasoning, high house prices make land expensive. |
+| `subtract` | III | The residual calculation | Identify construction cost, written as CC. Subtract construction cost from the house price. The residual is the land value LV that the project can support. |
+| `overbid` | II | Price above residual value | Competition can push the land price LP above residual land value LV. Timing can create the same gap. Consider land bought in 2008 before prices fell to 2013. With lower house prices, less remains for land after construction costs. |
+| `wait` | III | Write down or wait | When LP exceeds LV the developer can write down the land. The alternative is to wait and speculate on a recovery. Waiting delays construction and reduces supply elasticity. |
 
 ### 30. `retail-drivers` — What reshapes the shopping street?
 
-| Step ID | 4Q | Label | Number keys |
+Demographics, consumer behaviour and technology change where retailers want to be.  
+Lecture 3
+
+| Step ID | 4Q | Step title | Walkthrough |
 | --- | --- | --- | --- |
-| `ageing` | I | An ageing neighbourhood supports nearby daily services. | — |
-| `households` | I | Smaller households make more frequent convenience purchases. | `visits` |
-| `online` | I | Online orders move spending towards delivery and collection points. | `footfall` |
-| `experience` | I | Food, culture and events draw visitors back to the central street. | — |
-| `anchor` | I | A supermarket anchors the neighbourhood centre and feeds nearby shops. | `visits` |
+| `ageing` | I | Demographic change | Ageing changes the population served by shops. Demographics are one driver of demand for retail space. Retailers respond to changing demand by choosing fewer, better locations. |
+| `households` | I | Households and shopping | Household patterns are another part of demographic change. Consumer behaviour also matters for retail locations. Distinguish recreational trips, targeted purchases and grocery shopping. |
+| `online` | I | Technology and turnover | Technology shifts part of retail turnover online. Online sales accounted for about 21% of turnover in 2024. The projection for 2030 is about 30% of turnover. |
+| `experience` | I | Shopping purposes | Recreational shopping makes the visit itself part of the experience. A targeted trip has a particular purchase in mind. With retailers concentrating on fewer locations, mid-sized cities struggle. |
+| `anchor` | I | Local centres and outer rings | A supermarket can anchor a local shopping centre. Grocery trips bring shoppers to that centre. In outer rings housing can replace retail space. |
 
-## Teaching assumptions and limits
+### 31. `logistics-city-hub` — The last mile into the city
 
-- All amounts, mapped risks, investment returns and policy outcomes are hypothetical. The two MPPC towns are separate camera views of the same procedural city. Prices and costs use one €500,000 scale. The Amsterdam tenure mix and vacancy-fee response illustrate scenarios and do not establish local law or measured effects.
-- In `leverage`, equity of 30 and fixed debt of 70 buy an asset worth 100. A change of ±10 gives a gross equity return of ±10/30, or ±33⅓%. To illustrate the requested net returns, both alternative cases use a financing cost of 2.7 and a hypothetical symmetric 16% tax or loss credit on the price change. The upside is (10 × 0.84 − 2.7) / 30 = 19%. The downside is (−10 × 0.84 − 2.7) / 30 = −37%. Both cases start from 100. They are separate scenarios.
-- Number overrides change text and explicitly bound meter values. This engine does not solve a financial or spatial equilibrium model. When changing a lesson's assumptions, update related numbers, labels and meter ratios together.
-- One active mount is supported per window. Scripts need a modern browser with WebGL and permission to import [Three.js r160](https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js). There are no external images, models, fonts, audio, add-ons or build steps. The engine is transparent outside city geometry. It temporarily makes a static container relative and restores positioning on destruction.
-- Rendering pauses for hidden tabs and offscreen canvases, so completion events wait until visibility returns. The target is 60 fps. Pixel ratio is capped at 1.5. Sustained frame times above 25 ms lower resolution and agent counts and simplify particles. The lowest tier disables the moon shadow map and smoke, retaining ground contact decals. The paired comparison costs an extra scene pass. Actual speed depends on the device.
-- Traffic and pedestrians are illustrative. Flood surfaces and plan outlines use rectangular extents. Very long text, tiny containers or large sets of overlapping labels can suppress some tags. Use a single lot or a small focal selection for important annotations. Keep your HTML caption or accessible live region for screen readers.
+Fast delivery makes proximity valuable just as industrial land competes with housing.  
+CBRE 2022
 
+| Step ID | 4Q | Step title | Walkthrough |
+| --- | --- | --- | --- |
+| `delivery` | I | Online spending and delivery | Online orders accounted for 19.8% of Dutch retail spending in 2021. The share was expected to exceed 30.4% by 2030. About half of Dutch consumers expect next-day delivery when ordering before 9 PM. |
+| `scarcity` | IV | Logistical scarcity | Fast delivery requires logistics close to consumers. DHL is building 26 city hubs. Municipalities also convert industrial land into housing. Competing uses squeeze the stock of nearby logistics space. This is logistical scarcity. |
+| `reach` | I | Accessibility and rent | Look at how many consumers a hub can reach in a short drive. Logistics rent reflects that reach in the local space market. Logistics space accounts for only 3–6% of total supply cost. |
+| `dark-stores` | I | Dark stores and physical shops | Dark stores grew to nearly 100 locations in 35 cities. Amsterdam and Rotterdam paused new dark stores over nuisance and zoning. E-retailers also opened nearly 140 physical shops for returns and loyalty. |
+| `reuse` | II | From peripheral retail to a hub | Peripheral retail sites can become city hubs because the rents are similar. Since 2010 logistics yields fell to about half, so similar rent implies roughly double the value. The conversion requires a zoning change. |
+
+## Integration limits
+
+- One active mount is supported per window. The only network dependency is [Three.js r160](https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js). WebGL and permission to load the module are required. The engine restores the container's original positioning on destruction.
+- The city pauses while hidden or offscreen. With reduced motion, automatic camera movement becomes a quick fade, counters and charts show their destination values, and the engine sleeps between changes. Manual navigation remains available. The pixel ratio is capped at 1.5. Sustained frame times above 25 ms lower resolution and agent counts. The lowest tier disables the moon shadow map and smoke. Actual speed depends on hardware.
+- The interactive HUD uses canvas hit areas. For keyboard access and screen readers, mirror course controls in HTML and send `onBeat` text to an accessible live region. On very small screens, off-camera callouts and labels that cannot fit are suppressed. Pausing before roaming can help when inspecting one beat.
+- This is a guided illustration. The two MPPC panels show different views of the same city. Tenure colours identify categories, while the pie gives the actual leasehold shares. The national tenure shares are shown as separate bars with the supplied rounding. The two online retail projections refer to different measures and sources. The leverage outcomes are alternatives using the same initial equity and debt.
+- `play` number overrides remain available for tags and declared placeholders. They do not recalculate course prose or the economic relationships. Update associated narration, charts and callouts together when revising a case.

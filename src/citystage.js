@@ -1,4 +1,4 @@
-/* CityStage · 3.0 · December on the singel · classic script, Three r160 */
+/* CityStage · 4.0 · Guided city walks · classic script, Three r160 */
 (function () {
   'use strict';
 
@@ -65,6 +65,9 @@
   };
   function readOptions(o) {
     return {
+      narration: typeof o.narration === 'boolean' ? o.narration : null,
+      chapter: o.chapter !== false,
+      autoAdvance: o.autoAdvance === true,
       minimap: o.minimap === true,
       districtLabels: o.districtLabels === true,
       roamControls: o.roamControls !== false,
@@ -89,14 +92,14 @@
     const copy = JSON.parse(JSON.stringify(def)),
       seen = new Set();
     for (const step of copy.steps) {
-      if (!step.id || seen.has(step.id) || !step.label)
-        throw TypeError('Each step needs a unique id and a label');
+      if (!step.id || seen.has(step.id) || !step.label) throw TypeError('Each step needs a unique id and a label');
       seen.add(step.id);
       step.quadrant ??= null;
       if (![null, 1, 2, 3, 4].includes(step.quadrant)) throw RangeError('quadrant must be 1–4 or null');
       step.actions = (step.actions || []).map(actionData);
       step.camera = { focus: 'centre', zoom: 1, angle: 22, ...step.camera };
       step.numbers ??= {};
+      prepBeats(step);
     }
     const i = scores.findIndex((item) => item.id === copy.id);
     if (i < 0) scores.push(copy);
@@ -114,7 +117,7 @@
     }
     if (live) {
       indexCity(live);
-      transition(live, live.lesson, live.index, live.numbers, true);
+      transition(live, live.lesson, live.index, live.numbers, true, live.guide?.index ?? 0, true);
     }
   }
   // An empty engine can mount before any pack. Its neutral view is not a registered lesson.
@@ -307,8 +310,7 @@
     const ink = color(s.p.ink);
     s.ink = ink.r * 0.213 + ink.g * 0.715 + ink.b * 0.072 > 0.4 ? s.p.ink : '#f5f8ff';
     for (const canvas of [gl.canvas, hud]) {
-      canvas.style.cssText =
-        'position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;';
+      canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;';
       canvas.setAttribute('aria-hidden', 'true');
     }
     gl.canvas.className = 'citystage-city';
@@ -366,8 +368,7 @@
     const camera = lens?.camera ?? s.camera;
     camera.fov = 42;
     const drift = s.reduced ? 0 : 0.095 * sin(s.time * 0.074);
-    for (let i = 0; i < 2; i++)
-      s.parallax[i] = s.reduced ? 0 : mix(s.parallax[i], s.cursor[i] * (1 - full), 0.045);
+    for (let i = 0; i < 2; i++) s.parallax[i] = s.reduced ? 0 : mix(s.parallax[i], s.cursor[i] * (1 - full), 0.045);
     const yaw = f[4] + drift + 0.061 * s.parallax[0],
       pitch = ((35 + (s.reduced ? 0 : 1.4 * sin(s.time * 0.12) + 2 * s.parallax[1])) * PI) / 180;
     const offset = (1 - full) * (a > 1.08 ? 0.145 : 0);
@@ -385,7 +386,7 @@
       distance = Math.max(
         distance,
         depth + Math.abs(across) / (0.38386 * a * (0.86 - 2 * offset * Math.sign(across))),
-        depth + Math.abs(vertical) / 0.274
+        depth + Math.abs(vertical) / (s.guide && showPanel(s) ? 0.204 : 0.274)
       );
     }
     distance = Math.min(distance, 184);
@@ -396,7 +397,8 @@
     );
     camera.lookAt(f[0], f[1], f[2]);
     // Allow room for lesson copy on wide screens without moving the orbit centre.
-    camera.setViewOffset(width, s.height, -width * offset, 0, width, s.height);
+    const lift = s.guide && showPanel(s) ? Math.min(s.height * 0.16, 73) : 0;
+    camera.setViewOffset(width, s.height, -width * offset, lift, width, s.height);
     camera.updateMatrixWorld();
     s.scene.fog.density = ((0.76 - full * 0.37) / distance) * fogFactor(s);
   }
@@ -445,10 +447,15 @@
     return lenses;
   }
   function wake(s) {
+    clearTimeout(s.timer);
+    s.timer = 0;
     if (s === live && !s.frame && !document.hidden && s.visible && !s.lost && s.width && s.height)
       s.frame = requestAnimationFrame((now) => tick(s, now));
   }
   function stop(s) {
+    accountSleep(s);
+    clearTimeout(s.timer);
+    s.timer = 0;
     releaseControls(s);
     cancelAnimationFrame(s.frame);
     s.frame = s.last = 0;
@@ -470,13 +477,15 @@
     }
     const toFull = +(s.mode === 'fullscreen');
     s.viewMix = s.reduced ? toFull : mix(s.viewMix, toFull, 1 - Math.exp(-dt * 6));
-    const finished = advance(s, elapsed);
+    const scaled = lessonTime(s, elapsed);
+    const finished = advance(s, scaled, elapsed);
     weatherFrame(s, dt);
     frameCamera(s);
     animateCity(s);
     eveningWindows(s);
     navigationFrame(s, dt, elapsed);
     markerGeometry(s);
+    noteMeshes(s);
     for (const b of s.batches) b.flush();
     renderCity(s);
     drawHUD(s);
@@ -491,15 +500,18 @@
         }
       }
     }
+    if (s !== live) return;
+    announce(s);
+    if (s !== live) return;
     if (
       !s.reduced ||
-      s.motion ||
+      (s.motion && !s.guide?.paused) ||
       s.flight ||
       s.nav.move ||
       (s.nav.active && (s.nav.keys.size || s.nav.moving))
     )
       wake(s);
-    else s.last = 0;
+    else sleepGuide(s);
   }
 
   function observe(s) {
@@ -778,12 +790,7 @@
       z = zAt(j),
       r = s.rng;
     // Leave room for the market square, church, and railway hall.
-    if (
-      (j === 5 && (i === 7 || i === 8)) ||
-      (j === 4 && i === 7) ||
-      (j === 8 && i <= 2) ||
-      (j === 3 && i === 6)
-    )
+    if ((j === 5 && (i === 7 || i === 8)) || (j === 4 && i === 7) || (j === 8 && i <= 2) || (j === 3 && i === 6))
       return;
     const edge = i === 0 || j === 0 || i === 15 || j === 11;
     const shop = j === 5 && i >= 2 && i <= 13;
@@ -897,8 +904,7 @@
       const id = b.put(x + dx, y, z + dz, side ? sz : sx, sy, sz, tint, bearing, angle);
       const m = b.mesh.instanceMatrix.array,
         k = 16 * id;
-      if (threshold >= 0 && !side && Math.abs(dx) < 1.9 && id % 3 === 0)
-        lot.halos.push({ dx, y, dz, threshold });
+      if (threshold >= 0 && !side && Math.abs(dx) < 1.9 && id % 3 === 0) lot.halos.push({ dx, y, dz, threshold });
       lot.parts.push({ b, id, key, y, sy: m[k + 5], xy: m[k + 1], base: color(tint), threshold });
     }
     const solid = (...args) => piece(s.walls, ...args);
@@ -914,8 +920,7 @@
         for (let a = -1; a <= 1; a++) pane(a * 1.12, 0.66, -2.16, 0.83, 0.76, 0.04, 0xffd294, 0.48);
         solid(0, 0.77, 2.14, w, 0.99, 0.15, lot.i % 2 ? 0x284944 : 0x752f32);
         for (let a = -1; a <= 1; a++) pane(a * 1.21, 0.66, 2.23, 1.08, 0.87, 0.04, 0xffc473, 0.12);
-        for (let a = -4; a <= 4; a++)
-          solid(a * 0.44, 1.22, 2.36, 0.44, 0.17, 0.62, a % 2 ? 0xa64e3d : 0xe6c79e);
+        for (let a = -4; a <= 4; a++) solid(a * 0.44, 1.22, 2.36, 0.44, 0.17, 0.62, a % 2 ? 0xa64e3d : 0xe6c79e);
         continue;
       }
       const cols = office ? 5 : 4;
@@ -940,8 +945,7 @@
           pane(w / 2 + 0.024, y, a, 0.05, 0.64, cw * 0.97, lamp, r());
         }
       }
-      if (office || !gable)
-        solid(0, floor * dy + 0.09, 0, w + 0.14, 0.105, d + 0.15, office ? 0x344351 : 0xddd4c6);
+      if (office || !gable) solid(0, floor * dy + 0.09, 0, w + 0.14, 0.105, d + 0.15, office ? 0x344351 : 0xddd4c6);
       if (bank) for (let j = -1; j <= 1; j++) solid(j * 1.39, y, 2.1, 0.19, dy, 0.21, 0xc5c2b9);
     }
     if (gable) {
@@ -952,16 +956,7 @@
           tiles = r() < 0.5 ? 0x644a4a : 0x414753;
         for (const sign of [-1, 1]) {
           solid(cx + sign * 0.53, H + 0.56, 0, 1.65, 0.18, 4.38, tiles, -sign * 0.82);
-          solid(
-            cx + sign * 0.53,
-            H + 0.65,
-            0,
-            1.61,
-            0.062,
-            4.41,
-            sign < 0 ? 0xc0cbd2 : 0x8e9ba8,
-            -sign * 0.82
-          );
+          solid(cx + sign * 0.53, H + 0.65, 0, 1.61, 0.062, 4.41, sign < 0 ? 0xc0cbd2 : 0x8e9ba8, -sign * 0.82);
         }
         // Snow-capped step, neck and bell gables. Bell shoulders curve inward.
         const widths =
@@ -1062,17 +1057,7 @@
     b(-36, 3.3, 23.3, 5.02, 0.92, 0.35, 0x26456f);
     for (let j = -7; j <= 7; j++) {
       const a = j * 0.161;
-      b(
-        -43 + 3.03 * sin(a),
-        3.12 + 1.89 * cos(a),
-        21,
-        0.51,
-        0.099,
-        21,
-        j % 2 ? 0x667f96 : 0xb1c8d4,
-        0,
-        -0.7 * a
-      );
+      b(-43 + 3.03 * sin(a), 3.12 + 1.89 * cos(a), 21, 0.51, 0.099, 21, j % 2 ? 0x667f96 : 0xb1c8d4, 0, -0.7 * a);
       for (const z of [10.5, 15.75, 21, 26.25, 31.5])
         b(-43 + 3.03 * sin(a), 3.22 + 1.89 * cos(a), z, 0.53, 0.14, 0.1, 0x324359, 0, -0.7 * a);
     }
@@ -1127,15 +1112,7 @@
       s.trunk.put(x, h * 0.37, z, 0.17, h * 0.74, 0.17, 0x493c3c);
       if (r() < 0.61) {
         for (let j = 0; j < 2; j++) {
-          s.pine.put(
-            x,
-            h * (0.56 + 0.21 * j),
-            z,
-            h * (0.54 - 0.1 * j),
-            h * 0.66,
-            h * (0.54 - 0.1 * j),
-            0x23433f
-          );
+          s.pine.put(x, h * (0.56 + 0.21 * j), z, h * (0.54 - 0.1 * j), h * 0.66, h * (0.54 - 0.1 * j), 0x23433f);
           s.pine.put(x, h * (0.75 + 0.21 * j), z, h * 0.237, h * 0.31, h * 0.237, 0x9aaeb0);
         }
       } else {
@@ -1248,15 +1225,7 @@
         if (v.base > 0.4 && v.occ > 0.01)
           for (const part of lot.halos)
             if (part.threshold < v.occ)
-              s.windowGlow.put(
-                lot.x + part.dx,
-                part.y * v.base,
-                lot.z + part.dz + 0.063,
-                1.63,
-                0.98,
-                1,
-                0xe89747
-              );
+              s.windowGlow.put(lot.x + part.dx, part.y * v.base, lot.z + part.dz + 0.063, 1.63, 0.98, 1, 0xe89747);
       }
       const H = (lot.roof = Math.max(h * v.base, v.alt));
       if (v.alt > 0.001 && s.dirty) drawVariant(s, lot, v);
@@ -1328,8 +1297,7 @@
       z = lot.z - 1.54,
       H = (Math.max(lot.h, lot.roof) + 4.3) * v.crane;
     const c = v.stop > 0.5 ? 0x9b8270 : 0xf4af42;
-    for (const k of [-1, 1])
-      for (const m of [-1, 1]) b(x + k * 0.21, H / 2, z + m * 0.21, 0.086, H, 0.086, c);
+    for (const k of [-1, 1]) for (const m of [-1, 1]) b(x + k * 0.21, H / 2, z + m * 0.21, 0.086, H, 0.086, c);
     for (let y = 0.4; y < H; y += 0.76) {
       b(x, y, z + 0.23, 0.07, 0.85, 0.063, c, 0, Math.floor(y / 0.76) % 2 ? 0.49 : -0.49);
       b(x, y, z, 0.51, 0.07, 0.51, c);
@@ -1378,8 +1346,7 @@
       m(x, y, z, 0.225, 0.42, 0.21, p.coat);
       m(x, y + 0.284, z, 0.174, 0.17, 0.174, 0xd3a385);
       umbrella(s, x, z, i);
-      for (const k of [-1, 1])
-        m(x + k * 0.064, 0.117, z, 0.075, 0.22, 0.1, 0x283140, 0, k * 0.46 * sin(i + t * 7));
+      for (const k of [-1, 1]) m(x + k * 0.064, 0.117, z, 0.075, 0.22, 0.1, 0x283140, 0, k * 0.46 * sin(i + t * 7));
     }
     for (let i = 0; i < Math.floor(s.cars.length * quality * V.traffic); i++) {
       const car = s.cars[i],
@@ -1542,16 +1509,7 @@
     for (let i = 0; i < 8; i++) {
       const a = (i * PI) / 4;
       b(xAt(7) + 0.77 * sin(a), 12.46, -12 + 0.77 * cos(a), 0.13, 1.62, 0.13, 0xa69883);
-      l(
-        xAt(7) + 0.66 * sin(a + 0.39),
-        12.54,
-        -12 + 0.66 * cos(a + 0.39),
-        0.28,
-        0.97,
-        0.18,
-        0xffcc79,
-        a + 0.39
-      );
+      l(xAt(7) + 0.66 * sin(a + 0.39), 12.54, -12 + 0.66 * cos(a + 0.39), 0.28, 0.97, 0.18, 0xffcc79, a + 0.39);
     }
   }
   function cycle(s, x, z, rider, t) {
@@ -1677,8 +1635,7 @@
       for (const k of [-1, 1])
         b(x + k * w * 0.25, h + 0.46 * optional, z, w * 0.64, 0.21, d + 0.23, trim, 0, -k * 0.49);
     } else if (specData.roof === 'civic') {
-      for (let j = -2; j <= 2; j++)
-        b(x + j * w * 0.2, h * 0.46, z + d / 2 + 0.12, 0.18, h * 0.92, 0.28, trim);
+      for (let j = -2; j <= 2; j++) b(x + j * w * 0.2, h * 0.46, z + d / 2 + 0.12, 0.18, h * 0.92, 0.28, trim);
       b(x, h - 0.16, z + d / 2 + 0.15, w + 0.16, 0.39, 0.39, trim);
       b(x, h + 0.61, z, 1.63, 1.19, 1.68, c);
       b(x, h + 1.26, z, 1.84, 0.18, 1.89, trim);
@@ -1719,10 +1676,7 @@
       if (fx.kind === 'boundary' && f > 0.01) {
         let y = 0.33;
         for (const w of wet)
-          if (
-            Math.abs(r.x - w.rect.x) < (r.w + w.rect.w) / 2 &&
-            Math.abs(r.z - w.rect.z) < (r.d + w.rect.d) / 2
-          )
+          if (Math.abs(r.x - w.rect.x) < (r.w + w.rect.w) / 2 && Math.abs(r.z - w.rect.z) < (r.d + w.rect.d) / 2)
             y = Math.max(y, w.level + 0.16);
         border(l, r.x, r.z, r.w + 0.31, r.d + 0.33, y, s.p.course, 0.168 * f);
         for (let i = 1; i <= 3; i++)
@@ -1946,10 +1900,12 @@
       small = w < 600 || h < 410;
     const ink = s.ink;
     c.clearRect(0, 0, w, h);
+    spotMask(s);
     const avoid = s.options.widget && s.step.quadrant ? [widget(s, small)] : [];
     s.nav.hit = avoid.slice();
-    const full = s.options.caption && s.mode === 'fullscreen';
-    const bottom = h - (full ? (small ? 79 : 64) : 10);
+    const narration = !!s.guide && showPanel(s);
+    const full = !s.guide && s.options.caption && s.mode === 'fullscreen';
+    const bottom = narration ? (s.guide.intro ? h - 10 : explain(s)) : h - (full ? (small ? 79 : 64) : 10);
     mini(s, avoid, bottom);
     if (full) {
       const q = s.step.quadrant,
@@ -1974,20 +1930,11 @@
           x = lens.left + (lens.width - W) / 2,
           y = bottom - 37;
         roundBox(c, x, y, W, 30, 7, 'rgba(9,22,37,.95)', '#6891aa');
-        text(
-          c,
-          lens.title || lens.cfg.focus,
-          x + W / 2,
-          y + 15,
-          p.course,
-          small ? 11 : 13,
-          740,
-          'center',
-          W - 12
-        );
+        text(c, lens.title || lens.cfg.focus, x + W / 2, y + 15, p.course, small ? 11 : 13, 740, 'center', W - 12);
         avoid.push({ x, y, w: W, h: 30 });
       }
     }
+    noteHUD(s, avoid, bottom);
     const project = new T.Vector3();
     const placed = [];
     for (const tag of s.labels) {
@@ -2015,9 +1962,7 @@
         const y = clamp(ay - H - 21 - (row % 2 ? -1 : 1) * Math.ceil(row / 2) * (H + 5), 9, bottom - H);
         for (const shift of [0, -0.55, 0.55, -1, 1]) {
           const x = clamp(X + W * shift, left + 8, left + width - W - 8);
-          if (
-            !avoid.some((a) => x < a.x + a.w + 5 && x + W + 5 > a.x && y < a.y + a.h + 4 && y + H + 4 > a.y)
-          ) {
+          if (!avoid.some((a) => x < a.x + a.w + 5 && x + W + 5 > a.x && y < a.y + a.h + 4 && y + H + 4 > a.y)) {
             box = { x, y, w: W, h: H };
             break;
           }
@@ -2071,6 +2016,7 @@
     c.globalAlpha = 1;
     placeMarkers(s, avoid, bottom);
     districtNames(s, avoid, bottom);
+    chapterCard(s);
   }
   // 4. Compile a standalone step into a target snapshot. No actions run against
   // the previous scene. A seek, reverse step and direct link all agree.
@@ -2106,8 +2052,12 @@
       scaffold: +(p < 1),
     });
   }
-  function snapshot(s, lesson, index, numbers) {
-    const step = lesson.steps[index],
+  function snapshot(s, lesson, index, numbers, beatIndex = 0) {
+    const base = lesson.steps[index],
+      cue = base.beats?.[beatIndex];
+    const step = cue
+        ? { ...base, actions: base.actions.concat(cue.actions), camera: { ...base.camera, ...cue.camera } }
+        : base,
       values = { ...step.numbers, ...numbers },
       used = new Set();
     const view = {
@@ -2207,11 +2157,7 @@
         case 'sign':
         case 'banner': {
           const str =
-            op === 'tag' && b
-              ? String(a).includes('{')
-                ? String(a).replace('{', b + ' {')
-                : b + ' ' + a
-              : a;
+            op === 'tag' && b ? (String(a).includes('{') ? String(a).replace('{', b + ' {') : b + ' ' + a) : a;
           const tint = op === 'tag' ? c : op === 'sign' ? 'warn' : 'course2';
           for (const l of lots) tag(l, str, tint, op, null, view.lots[l.n].delay);
           break;
@@ -2314,10 +2260,22 @@
       }
     }
     for (const [key, val] of Object.entries(values))
-      if (!used.has(key))
-        tag(labels[0]?.lot ?? area[Math.floor(area.length / 2)], key + '  ' + val, 'course2');
+      if (!used.has(key)) tag(labels[0]?.lot ?? area[Math.floor(area.length / 2)], key + '  ' + val, 'course2');
+    const notes = cue ? prepareNotes(s, view, area, cue, values, anchors) : [];
     view.focus = cameraFor(s, view, step.camera, area, anchors);
-    return { view, labels, pair: comparison(s, view, step.camera, anchors) };
+    if (cue && step.camera.track && anchors.length && !step.camera.compare) {
+      const f = view.focus;
+      const r = region(anchors);
+      const dx = (r.x - f[0]) * 0.65,
+        dz = (r.z - f[2]) * 0.65;
+      f[0] += dx;
+      f[2] += dz;
+      for (let i = 5; i < f.length; i += 3) {
+        f[i] -= dx;
+        f[i + 2] -= dz;
+      }
+    }
+    return { view, labels, notes, pair: comparison(s, view, step.camera, anchors) };
   }
   function pair(old, next, id) {
     const pool = old.map((o) => ({ ...o, source: o, dest: null }));
@@ -2328,8 +2286,12 @@
     }
     return pool;
   }
-  function transition(s, lesson, index, numbers, silent = false) {
-    const target = snapshot(s, lesson, index, numbers);
+  function transition(s, lesson, index, numbers, silent = false, beatIndex = 0, refresh = false) {
+    const same = s.lesson === lesson;
+    if (s.timer && !refresh) s.last = 0;
+    const target = snapshot(s, lesson, index, numbers, beatIndex);
+    const cue = lesson.steps[index].beats?.[beatIndex];
+    if (silent && !refresh && s.motion && !s.motion.silent) silent = false;
     const from = s.view,
       to = target.view,
       step = lesson.steps[index];
@@ -2354,7 +2316,8 @@
       s.nav.pair = target.pair;
       s.pair = null;
     } else s.pair = target.pair;
-    s.motion = { from, to, changes, tags, effects, target, silent, duration, elapsed: 0 };
+    const seconds = cue ? Math.min(duration, silent ? 1.32 : duration, (cue.duration ?? 5) * 0.8) : duration;
+    s.motion = { from, to, changes, tags, effects, target, silent, duration: seconds, elapsed: 0 };
     s.view = { ...from, effects, focus: from.focus.slice(), lots: from.lots.slice() };
     for (const { n } of changes) s.view.lots[n] = { ...from.lots[n] };
     s.lesson = lesson;
@@ -2362,6 +2325,7 @@
     s.step = step;
     s.numbers = numbers;
     s.labels = tags;
+    guideStart(s, cue, beatIndex, target, same, refresh);
     courseIndex(s);
     if (s.reduced) fade(s);
     s.dirty = true;
@@ -2394,7 +2358,7 @@
   function interpolateCamera(s, from, to, t) {
     s.view.focus = to.map((v, i) => mix(from[i], v, t));
   }
-  function advance(s, dt) {
+  function advance(s, dt, elapsed) {
     let ended = false;
     const m = s.motion;
     if (m) {
@@ -2450,12 +2414,667 @@
     }
     if (s.flight) {
       const f = s.flight,
-        u = clamp((f.elapsed += dt) / f.duration);
+        u = clamp((f.elapsed += elapsed) / f.duration);
       if (s.motion) s.motion.manual = true;
       interpolateCamera(s, f.from, f.dest, s.reduced ? +(u >= 0.5) : ease(u));
       if (u >= 1) cancelScript(s, true);
     }
     return ended;
+  }
+
+  // 5. Lesson clock. Each beat is a fresh snapshot of the underlying step.
+  // Timers only wake the render loop. Virtual time always comes from visible frames.
+  const beatHooks = new Set();
+  const callSpecs = {
+    popup: 'selector options',
+    arrow: 'from to options',
+    counter: 'selector options',
+    pie: 'position items',
+    bars: 'position items',
+    pulse: 'selector colour',
+    spotlight: 'selector',
+    legend: 'items',
+    stamp: 'selector text',
+    tint: 'selector colour options',
+  };
+  const callouts = Object.freeze(
+    Object.fromEntries(Object.keys(callSpecs).map((k) => [k, (...args) => [k, ...args]]))
+  );
+  function callData(a) {
+    const op = Array.isArray(a) ? a[0] : (a?.type ?? a?.callout);
+    if (!Object.hasOwn(callSpecs, op)) throw TypeError('Unknown callout ' + op);
+    if (Array.isArray(a)) return a;
+    if (Array.isArray(a.args)) return [op, ...a.args];
+    return [
+      op,
+      ...callSpecs[op]
+        .split(' ')
+        .map((k) => (k === 'options' ? (a.options ?? a) : (a[k] ?? (k === 'colour' ? a.color : undefined)))),
+    ];
+  }
+  function prepBeats(step) {
+    if (step.beats == null) return;
+    if (!Array.isArray(step.beats)) throw TypeError('Expected beats array');
+    for (const b of step.beats) {
+      if (typeof b.text !== 'string' || !b.text.trim()) throw TypeError('A beat needs text');
+      b.actions = (b.actions || []).map(actionData);
+      b.callouts = (b.callouts || []).map(callData);
+      if (b.duration != null && (!Number.isFinite(b.duration) || b.duration <= 0))
+        throw RangeError('Beat duration is in positive seconds');
+    }
+  }
+  function guideInit(s) {
+    s.speed = 1;
+    s.guide = null;
+    const basic = (o) => new T.MeshBasicMaterial({ transparent: true, depthWrite: false, ...o });
+    s.ribbons = batch(s, s.box, basic({ depthTest: false }), 128, true);
+    s.heads = batch(s, new T.ConeGeometry(0.5, 1, 12), basic({ depthTest: false }), 12, true);
+    s.wash = batch(s, s.box, basic({ opacity: 0.46 }), 200, true);
+    s.ribbons.mesh.renderOrder = 10;
+    s.heads.mesh.renderOrder = 11;
+  }
+  function phrase(value, values) {
+    return String(value ?? '').replace(/\{([\w-]+)\}/g, (m, k) => values[k] ?? m);
+  }
+  function anchorOf(lots) {
+    if (!lots.length) return null;
+    if (lots.length === 1) return lots[0];
+    const r = region(lots);
+    let best = Infinity,
+      chosen;
+    for (const l of lots) {
+      const d = (l.x - r.x) ** 2 + (l.z - r.z) ** 2;
+      if (d < best) {
+        best = d;
+        chosen = l;
+      }
+    }
+    return chosen;
+  }
+  function pinPoint(s, v, area, key) {
+    if (Array.isArray(key) && key.length >= 2 && key.every(Number.isFinite))
+      return { x: key[0], z: key.at(-1), roof: key.length === 3 ? key[1] : 0 };
+    if (key && Number.isFinite(key.x) && Number.isFinite(key.z)) return { x: key.x, z: key.z, roof: key.y || 0 };
+    return anchorOf(select(s, v, key, area)) ?? s.nav?.special.find((l) => l.id === key);
+  }
+  function prepareNotes(s, v, area, b, values, anchors) {
+    const notes = [],
+      legend = [];
+    const resolve = (k) => pinPoint(s, v, area, k);
+    const ink = (k) => {
+      const key = String(k || 'course').replace(/^--/, '');
+      return Object.hasOwn(s.p, key) ? s.p[key] : key;
+    };
+    const fmt = (x) => phrase(x, values);
+    for (const [op, a, d, e] of b.callouts) {
+      const opt = (op === 'arrow' || op === 'tint' ? e : d) || {};
+      if (op === 'legend') {
+        legend.push(...a);
+        continue;
+      }
+      const lot = resolve(a);
+      if (!lot) continue;
+      const node = { op, lot, ink: ink(opt.colour || opt.color), opt };
+      if (op === 'arrow') {
+        node.end = resolve(d);
+        if (!node.end) continue;
+        node.text = fmt(opt.label || opt.kind || '→');
+        node.kind = opt.kind || 'flow';
+        node.ink = ink(opt.colour || { cause: 'warn', move: 'good', flow: 'course' }[node.kind]);
+        anchors.push(node.end);
+        const top = (l) => (l.n == null ? l.roof || 0 : Math.max(v.lots[l.n].alt, v.lots[l.n].base * l.h));
+        const z = node.end;
+        const peak = clamp(Math.hypot(z.x - lot.x, z.z - lot.z) * 0.31, 2, 9);
+        anchors.push({ x: (lot.x + z.x) / 2, z: (lot.z + z.z) / 2, roof: (top(z) + top(lot)) / 2 + peak });
+      } else if (op === 'tint' || op === 'pulse' || op === 'spotlight') {
+        node.lots = select(s, v, a, area);
+        if (!node.lots.length) node.lots = [lot];
+        node.ink = ink(d);
+        if (op === 'tint' && opt.legendLabel) {
+          node.key = String(legend.length + 1);
+          legend.push({ colour: d, label: node.key + '  ' + opt.legendLabel });
+        }
+      } else if (op === 'popup') {
+        node.text = fmt(opt.title);
+        node.body = fmt(opt.body);
+      } else if (op === 'stamp') {
+        node.text = fmt(d);
+        node.ink = s.p.warn;
+      } else if (op === 'counter') {
+        node.from = Number(fmt(opt.from)) || 0;
+        node.to = Number(fmt(opt.to)) || 0;
+        node.decimals = clamp(Math.trunc(opt.decimals || 0), 0, 8);
+        node.format = new Intl.NumberFormat('en-US', {
+          minimumFractionDigits: node.decimals,
+          maximumFractionDigits: node.decimals,
+        });
+      } else if (op === 'pie' || op === 'bars') {
+        node.items = d.map((it, i) => ({
+          ...it,
+          label: fmt(it.label),
+          value: Number(fmt(it.value)) || 0,
+          ink: ink(it.colour || it.color || ['course', 'good', 'warn', 'course2'][i % 4]),
+        }));
+      }
+      notes.push(node);
+      anchors.push(lot);
+    }
+    if (legend.length)
+      notes.push({
+        op: 'legend',
+        items: legend.map((it) => ({ label: fmt(it.label), ink: ink(it.colour || it.color) })),
+      });
+    return notes;
+  }
+  function showPanel(s) {
+    return s.mode === 'fullscreen' && (s.options.narration ?? s.options.caption);
+  }
+  function guideStart(s, b, index, target, same, refresh) {
+    const old = s.guide;
+    if (!b) {
+      s.guide = null;
+      return;
+    }
+    const intro = !same && s.options.chapter && showPanel(s) ? 3 : 0;
+    const g = (s.guide = {
+      index,
+      notes: target.notes,
+      text: phrase(b.text, { ...s.step.numbers, ...s.numbers }),
+      time: 0,
+      duration: b.duration ?? 5,
+      intro,
+      paused: !!old?.paused,
+      done: false,
+      pending: true,
+      previous: old && !old.intro && !intro ? old.notes : null,
+      oldTime: old?.time || 0,
+    });
+    if (refresh && old) {
+      Object.assign(g, old, { notes: target.notes });
+      return;
+    }
+    if (g.paused) {
+      g.intro = 0;
+      s.motion.elapsed = s.motion.duration;
+      g.preview = true;
+    }
+    for (const note of g.notes) {
+      if (!note.items || note.op === 'legend') continue;
+      const other = g.previous?.find((x) => x.op === note.op && x.lot.x === note.lot.x && x.lot.z === note.lot.z);
+      if (other) {
+        note.prior = other.items;
+        g.previous = g.previous.filter((n) => n !== other);
+      }
+    }
+  }
+  function beat(i) {
+    const s = live;
+    if (!s?.guide || !Number.isInteger(i) || !s.step.beats[i]) return false;
+    transition(s, s.lesson, s.index, s.numbers, true, i);
+    return true;
+  }
+  function accountSleep(s) {
+    if (!s.timer || !s.guide || !s.last) return;
+    const now = performance.now();
+    const elapsed = clamp((now - s.last) / 1000, 0, 30);
+    if (s.guide.intro) s.guide.intro = Math.max(0, s.guide.intro - elapsed);
+    else s.guide.time += elapsed * s.speed;
+    s.last = now;
+  }
+  function pause() {
+    if (live?.guide) {
+      accountSleep(live);
+      live.guide.paused = true;
+      wake(live);
+    }
+  }
+  function resume() {
+    const s = live;
+    if (!s?.guide) return;
+    s.guide.paused = false;
+    if (s.guide.done) beat(0);
+    wake(s);
+  }
+  function setSpeed(x) {
+    if (![0.5, 1, 1.5].includes(x)) throw RangeError('Choose 0.5, 1 or 1.5');
+    if (live) {
+      accountSleep(live);
+      live.speed = x;
+      wake(live);
+    }
+  }
+  function transport(s, k) {
+    const g = s.guide;
+    if (!g) return;
+    if (k === 'start') {
+      g.intro = 0;
+      s.last = 0;
+      wake(s);
+      return;
+    }
+    if (k === 'speed') setSpeed(s.speed === 1 ? 1.5 : s.speed === 1.5 ? 0.5 : 1);
+    else if (k === 'play') g.paused || g.done ? resume() : pause();
+    else beat(g.intro ? 0 : g.index + (k === 'back' ? -1 : 1));
+  }
+  function lessonTime(s, elapsed) {
+    const g = s.guide;
+    if (!g) return elapsed;
+    const dt = g.paused ? 0 : elapsed * s.speed;
+    if (!showPanel(s)) g.intro = 0;
+    if (g.intro > 0) {
+      if (!g.paused) g.intro = Math.max(0, g.intro - elapsed);
+    } else if (!g.done) {
+      g.time += dt;
+      if (g.time >= g.duration && !g.pending && !g.paused && (!s.motion || s.motion.silent)) {
+        if (s.step.beats[g.index + 1]) beat(g.index + 1);
+        else if (s.options.autoAdvance && s.lesson.steps[s.index + 1]) move(1);
+        else {
+          g.done = true;
+          g.time = g.duration;
+        }
+        if (s.guide !== g) return 0;
+      }
+    }
+    return dt;
+  }
+  function announce(s) {
+    const g = s.guide;
+    if (!g?.pending || g.intro > 0) return;
+    g.pending = false;
+    notify(beatHooks, {
+      sceneId: s.lesson.id,
+      stepId: s.step.id,
+      beatIndex: g.index,
+      beatCount: s.step.beats.length,
+      text: g.text,
+    });
+  }
+  function sleepGuide(s) {
+    const g = s.guide;
+    if (!g || g.paused || g.done) {
+      s.last = 0;
+      return;
+    }
+    // Reduced motion holds still between changes. No polling in hidden tabs.
+    s.timer = setTimeout(() => wake(s), Math.max(1, 1000 * (g.intro || (g.duration - g.time) / s.speed)));
+  }
+  function eachNote(s, fn) {
+    const g = s.guide;
+    if (!g || g.intro) return;
+    const t =
+      s.reduced || g.preview || (g.paused && g.time === 0) ? 1 : ease(g.time / Math.min(0.4, g.duration * 0.25));
+    if (t < 1 && g.previous) for (const n of g.previous) fn(n, 1 - t, g.oldTime, 1, true);
+    if (t >= 1) g.previous = null;
+    const u =
+      s.reduced || g.preview || (g.paused && g.time === 0) ? 1 : ease(g.time / Math.min(1.7, g.duration * 0.75));
+    for (const n of g.notes) fn(n, n.prior ? 1 : t, g.time, u);
+  }
+  // Instanced world-space arcs. Aim each dash along a sampled parabola.
+  const roofY = (l) => (l.roof || 0) + 0.56;
+  function drawRoute(s, n, alpha, t, u) {
+    const a = n.lot,
+      b = n.end,
+      dx = b.x - a.x,
+      dz = b.z - a.z,
+      dy = roofY(b) - roofY(a);
+    const span = Math.hypot(dx, dz),
+      rise = clamp(span * 0.31, 2, 9);
+    const at = (f) => ({ x: a.x + dx * f, y: roofY(a) + dy * f + 4 * f * (1 - f) * rise, z: a.z + dz * f });
+    const width = clamp(span * 0.01, 0.12, 0.34) * alpha;
+    const angle = Math.atan2(dx, dz);
+    n.mid = at(0.5);
+    n.mid.roof = n.mid.y;
+    const count = Math.floor(clamp(span * 1.35, 15, 48)),
+      phase = s.reduced ? 0 : (t * (n.kind === 'flow' ? 3.2 : 1.9)) % 1;
+    for (let i = -1; i < count; i++) {
+      const start = Math.max(0, (i + phase) / count),
+        end = Math.min(u, (i + phase + 0.64) / count);
+      if (start >= end) continue;
+      const p = at(start),
+        q = at(end),
+        length = Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z);
+      s.ribbons.put(
+        (p.x + q.x) / 2,
+        (p.y + q.y) / 2,
+        (p.z + q.z) / 2,
+        width,
+        width,
+        length,
+        n.ink,
+        angle,
+        0,
+        -Math.atan2(q.y - p.y, span * (end - start))
+      );
+    }
+    if (u > 0.03) {
+      const p = at(u),
+        pitch = Math.atan2(dy + 4 * rise * (1 - 2 * u), span);
+      s.heads.put(p.x, p.y, p.z, width * 4.2, width * 6, width * 4.2, n.ink, angle, 0, PI / 2 - pitch);
+    }
+  }
+  function noteMeshes(s) {
+    s.ribbons.reset();
+    s.heads.reset();
+    s.wash.reset();
+    eachNote(s, (n, a, t, u) => {
+      if (a < 0.01) return;
+      if (n.op === 'arrow') drawRoute(s, n, a, t, u);
+      if (n.op === 'pulse' || n.op === 'tint') {
+        const pulse = n.op === 'pulse';
+        const k = pulse && !s.reduced ? 0.56 + 0.44 * sin(5 * t) : 1;
+        for (const l of n.lots) {
+          const h = Math.max(0.16, l.roof || 0);
+          if (!pulse) s.wash.put(l.x, h / 2 + 0.1, l.z, 4.23, (h + 0.32) * a, 4.53, n.ink);
+          const w = 4.36 + (pulse ? k * 0.6 : 0);
+          border(s.ribbons.put, l.x, l.z, w, w + 0.17, h + 0.21, n.ink, (0.075 + 0.105 * k) * a);
+        }
+      }
+    });
+  }
+  function spotMask(s) {
+    const c = s.ctx;
+    eachNote(s, (n, a) => {
+      if (n.op !== 'spotlight' || a < 0.01) return;
+      const pts = [];
+      for (const l of n.lots) {
+        const p = projectAt(s, l, roofY(l)),
+          q = projectAt(s, l, 0.14);
+        if (p || q) pts.push([p || q, q || p]);
+      }
+      if (!pts.length) return;
+      c.save();
+      c.fillStyle = 'rgba(2,10,24,' + 0.63 * a + ')';
+      c.fillRect(0, 0, s.width, s.height);
+      c.globalCompositeOperation = 'destination-out';
+      c.strokeStyle = '#000';
+      c.lineCap = 'round';
+      c.lineWidth = clamp(s.height * 0.14, 54, 164);
+      c.beginPath();
+      for (const [p, q] of pts) {
+        c.moveTo(p.x, p.y);
+        c.lineTo(q.x + 0.01, q.y + 0.01);
+      }
+      c.stroke();
+      c.restore();
+    });
+  }
+  // Screen-space editorial layer. Reserve the transport area and the map
+  // before packing annotations. All measurements are in logical CSS pixels.
+  const paper = '#f4f8ff',
+    muted = '#bed1df',
+    panel = 'rgba(6,19,33,.965)',
+    accent = '#91e4d7';
+  function wrapLines(c, str, width, size, weight = 500) {
+    c.font = weight + ' ' + size + 'px system-ui, sans-serif';
+    const lines = [];
+    let line = '';
+    for (const word of String(str).trim().split(/\s+/)) {
+      const trial = line ? line + ' ' + word : word;
+      if (line && c.measureText(trial).width > width) {
+        lines.push(line);
+        line = word;
+      } else line = trial;
+    }
+    if (line) lines.push(line);
+    return lines;
+  }
+  function explain(s) {
+    const g = s.guide,
+      c = s.ctx,
+      W = s.width,
+      H = s.height;
+    const w = Math.min(W - 20, 738),
+      x = (W - w) / 2,
+      small = W < 540 || H < 445,
+      fs = small ? 14 : 16;
+    const lines = wrapLines(c, g.text, w - 32, fs);
+    const lh = fs + 4;
+    const h = 82 + lh * lines.length,
+      y = H - h - 11;
+    const rect = { x, y, w, h };
+    s.nav.hit.push(rect);
+    c.save();
+    roundBox(c, x, y, w, h, 15, panel, '#557288');
+    const q = s.step.quadrant;
+    const name = q ? (s.options.widgetLabels?.[q - 1] ?? roman[q] + ' · ' + quadrant[q]) : s.lesson.title;
+    const end = x + w - 16;
+    text(c, name.toUpperCase(), x + 15, y + 18, accent, 10, 750, 'left', Math.min(w * 0.38, 150));
+    const badge = g.index + 1 + ' / ' + s.step.beats.length;
+    text(c, badge, end, y + 18, muted, 11, 700, 'right', 44);
+    const start = Math.min(w * 0.38, 150) + 23;
+    text(c, s.step.label, x + start, y + 18, paper, 12, 700, 'left', w - start - 64);
+    c.globalAlpha = s.reduced || g.paused ? 1 : 0.15 + 0.85 * ease(g.time / 0.38);
+    lines.forEach((v, i) => text(c, v, x + 15, y + 40 + i * lh, paper, fs, 500, 'left', w - 30));
+    c.globalAlpha = 1;
+    const buttons = [
+      ['back', '‹'],
+      ['play', g.done ? 'Replay' : g.paused ? 'Play' : 'Pause'],
+      ['forward', '›'],
+      ['speed', s.speed + '×'],
+    ];
+    const controlsW = Math.min(226, w - 18),
+      unit = controlsW / 5.6;
+    let left = end - controlsW;
+    const cy = y + h - 24;
+
+    for (const [cmd, label] of buttons) {
+      const ww = (cmd === 'play' ? 2 : cmd === 'speed' ? 1.5 : 1.05) * unit;
+      const disabled =
+        !g.intro &&
+        ((cmd === 'back' && g.index === 0) || (cmd === 'forward' && g.index === s.step.beats.length - 1));
+      const b = { x: left, y: cy - 18, w: ww, h: 36, cmd };
+      const hover = s.nav.cursor && contains(b, s.nav.cursor);
+      roundBox(c, left + 2, cy - 16, ww - 4, 32, 8, cmd === 'play' ? accent : hover ? '#35536a' : '#1c3449');
+      text(
+        c,
+        label,
+        left + ww / 2,
+        cy - (label.length === 1 ? 2 : 0),
+        disabled ? '#718295' : cmd === 'play' ? '#0c2530' : paper,
+        label.length === 1 ? 25 : 13,
+        670
+      );
+      if (!disabled) s.nav.hit.unshift(b);
+      left += ww;
+    }
+    const barX = x + 15,
+      bw = end - controlsW - barX - 10;
+    if (bw > 14) {
+      const l = (bw + 4) / s.step.beats.length;
+      for (let i = 0; i < s.step.beats.length; i++) {
+        const v = i < g.index ? 1 : i === g.index ? (s.reduced ? 1 : clamp(g.time / g.duration)) : 0;
+        const xx = barX + i * l;
+        roundBox(c, xx, cy - 2, Math.max(1, l - 4), 4, 2, '#345268');
+        if (v) roundBox(c, xx, cy - 2, Math.max(1, (l - 4) * v), 4, 2, accent);
+      }
+    }
+    c.restore();
+    return y - 8;
+  }
+  function chapterCard(s) {
+    const g = s.guide;
+    if (!g?.intro || !showPanel(s)) return;
+    const w = Math.min(s.width - 26, 530),
+      x = (s.width - w) / 2,
+      c = s.ctx;
+    const title = wrapLines(c, s.lesson.title, w - 42, s.width < 500 ? 22 : 27, 750);
+    const summary = wrapLines(c, s.lesson.summary || g.text, w - 42, 15);
+    const q = [...new Set(s.lesson.steps.map((v) => v.quadrant).filter(Boolean))].map(
+      (i) => s.options.widgetLabels?.[i - 1] ?? roman[i]
+    );
+    const h = 96 + title.length * 31 + summary.length * 20,
+      y = (s.height - h) * 0.48;
+    c.save();
+    c.globalAlpha = s.reduced || g.paused ? 1 : Math.min(ease((3 - g.intro) / 0.3), ease(g.intro / 0.3));
+    c.fillStyle = 'rgba(4,13,28,.46)';
+    c.fillRect(0, 0, s.width, s.height);
+    roundBox(c, x, y, w, h, 19, panel, '#618193');
+    text(c, 'WALKTHROUGH     /     ' + q.join('   ·   '), x + 21, y + 25, accent, 11, 750, 'left', w - 83);
+    let b = y + 58;
+    for (const l of title) {
+      text(c, l, x + 21, b, paper, s.width < 500 ? 22 : 27, 750, 'left', w - 42);
+      b += 31;
+    }
+    for (const l of summary) {
+      text(c, l, x + 21, b, muted, 15, 500, 'left', w - 42);
+      b += 20;
+    }
+    text(c, s.lesson.source || 'CityStage', x + 21, y + h - 22, accent, 11, 630, 'left', w - 110);
+    text(c, 'Start  ›', x + w - 21, y + h - 22, paper, 13, 700, 'right');
+    c.restore();
+    s.nav.hit.unshift({ x, y, w, h, cmd: 'start' });
+  }
+  function layoutBox(s, avoid, p, w, h, bottom, legend) {
+    const X = s.width,
+      Y = bottom;
+    if (Y < h + 8 || X < w + 8) return null;
+    const x = legend ? 12 : p.x - w / 2,
+      y = legend ? 12 : p.y - h - 31;
+    const tryAt = (u, v) => {
+      const box = { x: clamp(u, 7, X - w - 7), y: clamp(v, 7, Y - h - 4), w, h };
+      return collision(avoid, box, 5) ? null : box;
+    };
+    for (const v of [y, p.y + 23, 9, Y - h - 6, (Y - h) / 2])
+      for (const u of [x, x + w * 0.7, x - w * 0.7, 8, X - w - 8]) {
+        const box = tryAt(u, v);
+        if (box) return box;
+      }
+    return null;
+  }
+  function chart(c, n, x, y, w, h, u) {
+    const pie = n.op === 'pie',
+      total = n.items.reduce((z, it) => z + Math.max(0, it.value), 0) || 1;
+    const prev = n.prior || [],
+      sum = prev.reduce((z, it) => z + Math.max(0, it.value), 0) || 1;
+    const max = Math.max(0.00001, ...n.items.concat(prev).map((it) => Math.abs(it.value)));
+    const cx = x + 45,
+      cy = y + h / 2;
+    let a = -PI / 2;
+    const dh = (h - 14) / n.items.length;
+    n.items.forEach((it, i) => {
+      const old = prev.find((v) => v.label === it.label)?.value ?? 0;
+      const v = mix(old, it.value, u);
+      const py = y + 7 + dh * (i + 0.5),
+        left = x + (pie ? 91 : 12);
+      if (pie) {
+        const end = a + TAU * mix(Math.max(0, old) / sum, Math.max(0, it.value) / total, u);
+        c.beginPath();
+        c.arc(cx, cy, 28, a, Math.max(a, end - 0.025));
+        c.strokeStyle = it.ink;
+        c.lineWidth = 14;
+        c.stroke();
+        a = end;
+        roundBox(c, left, py - 4, 8, 8, 2, it.ink);
+      } else {
+        const neg = n.items.some((v) => v.value < 0) || prev.some((v) => v.value < 0);
+        const span = w - 24,
+          origin = left + (neg ? span * 0.5 : 0),
+          length = (v / max) * span * (neg ? 0.5 : 1);
+        roundBox(c, left, py + 5, span, 5, 2, '#30495e');
+        if (length) roundBox(c, Math.min(origin, origin + length), py + 5, Math.abs(length), 5, 2, it.ink);
+      }
+      const val = it.display ?? (it.prefix || '') + it.value + (it.suffix || '');
+      const right = x + w - 11,
+        yy = py - (pie ? 0 : 5);
+      c.font = '700 12px system-ui, sans-serif';
+      const vw = Math.min(w * 0.35, c.measureText(String(val)).width + 4);
+      text(c, it.label, left + (pie ? 13 : 0), yy, paper, 12, 550, 'left', right - left - vw - (pie ? 18 : 6));
+      text(c, val, right, yy, it.ink, 12, 700, 'right', vw);
+    });
+  }
+  function noteHUD(s, avoid, bottom) {
+    const c = s.ctx,
+      small = s.width < 540;
+    eachNote(s, (n, a, t, u, outgoing) => {
+      const op = n.op;
+      if (a < 0.03) return;
+      if (n.key) {
+        const point = projectAt(s, n.lot, roofY(n.lot));
+        if (point && point.y < bottom - 10) {
+          const box = { x: point.x - 10, y: point.y - 10, w: 20, h: 20 };
+          if (!collision(avoid, box, 1)) {
+            c.save();
+            c.globalAlpha = a;
+            roundBox(c, box.x, box.y, 20, 20, 10, panel, n.ink);
+            text(c, n.key, point.x, point.y, paper, 12, 750);
+            c.restore();
+            avoid.push(box);
+          }
+        }
+      }
+      if (n.lots) return;
+      const legend = op === 'legend',
+        pie = op === 'pie',
+        bars = op === 'bars',
+        popup = op === 'popup';
+      const lot = n.mid || n.lot;
+      const p = legend ? { x: 12, y: 12 } : lot && projectAt(s, lot, n.mid ? lot.y : roofY(lot));
+      if (!p || (p.y > bottom && s.nav.active)) return;
+      let str = n.text || '',
+        h = 36,
+        w = 0,
+        lines = [];
+      if (op === 'counter') {
+        const v = mix(n.from, n.to, u);
+        str = (n.opt.prefix || '') + n.format.format(v) + (n.opt.suffix || '');
+      }
+      const size = op === 'counter' ? 18 : op === 'stamp' ? 15 : 13;
+      c.font = '700 ' + size + 'px system-ui, sans-serif';
+      const limit = Math.min(s.width - 18, small ? 235 : 274);
+      if (legend) {
+        w = Math.min(limit, Math.max(114, ...n.items.map((it) => c.measureText(it.label).width + 39)));
+        h = 16 + n.items.length * 21;
+      } else if (pie || bars) {
+        w = Math.min(limit, pie ? 264 : 240);
+        h = Math.max(pie ? 92 : 48, n.items.length * (pie ? 23 : 29) + 14);
+      } else if (popup) {
+        w = Math.min(limit, Math.max(n.body ? 208 : 110, c.measureText(str).width + 55));
+        lines = wrapLines(c, n.body, w - 25, 13);
+        h = 39 + lines.length * 17;
+      } else w = Math.min(limit, c.measureText(str).width + 30);
+      const b = layoutBox(s, avoid, p, w, h, bottom, legend);
+      if (!b) return;
+      if (!outgoing) {
+        avoid.push(b);
+        s.nav.hit.push({ ...b, lot: n.lot?.id ? n.lot : null });
+      }
+      const { x, y } = b,
+        ink = n.ink || accent;
+      c.save();
+      c.globalAlpha = a;
+      if (!legend) {
+        const px = clamp(p.x, 6, s.width - 6),
+          py = clamp(p.y, 5, bottom);
+        c.strokeStyle = ink;
+        c.lineWidth = 1.6;
+        c.beginPath();
+        c.moveTo(px, py);
+        c.lineTo(clamp(px, x + 12, x + w - 12), y + h * 0.5);
+        c.stroke();
+        c.fillStyle = ink;
+        c.beginPath();
+        c.arc(px, py, 3.8, 0, TAU);
+        c.fill();
+      }
+      c.translate(x + w / 2, y + h / 2);
+      if (!s.reduced) c.scale(0.91 + 0.09 * a, 0.91 + 0.09 * a);
+      if (op === 'stamp') c.rotate(-0.048);
+      c.translate(-w / 2, -h / 2);
+      roundBox(c, 0, 0, w, h, op === 'stamp' ? 4 : 11, panel, ink);
+      if (popup) {
+        if (n.opt.icon) pinIcon(c, n.opt.icon, 19, 18, ink);
+        const left = n.opt.icon ? 36 : 12;
+        text(c, str, left, 18, ink, 13, 750, 'left', w - left - 10);
+        lines.forEach((l, i) => text(c, l, 12, 39 + i * 17, paper, 13, 500, 'left', w - 24));
+      } else if (legend) {
+        n.items.forEach((it, i) => {
+          roundBox(c, 11, 14 + 21 * i, 9, 9, 2, it.ink);
+          text(c, it.label, 27, 19 + 21 * i, paper, 12, 600, 'left', w - 35);
+        });
+      } else if (bars || pie) chart(c, n, 0, 0, w, h, u);
+      else text(c, str, w / 2, h / 2, ink, size, 750, 'center', w - 19);
+      c.restore();
+    });
   }
 
   // 6. Exploration. Keep lesson poses advancing behind a separate camera rig.
@@ -3057,8 +3676,7 @@
         landmark?.[0] ||
         custom?.label ||
         type[0].toUpperCase() + type.slice(1) + ' · ' + l.i + ' / ' + l.j,
-      energyLabel:
-        v && (v.label || type === 'office' || type === 'bank') ? 'ABCDEFG'[Math.round(v.grade)] : null,
+      energyLabel: v && (v.label || type === 'office' || type === 'bank') ? 'ABCDEFG'[Math.round(v.grade)] : null,
       occupied: v ? clamp(v.occ) : null,
       tags: s.labels.filter((t) => t.alpha > 0.02 && t.lot === l).map((t) => t.str),
     };
@@ -3092,6 +3710,10 @@
       return;
     }
     const hit = targetAt(n, p);
+    if (hit?.cmd) {
+      transport(s, hit.cmd);
+      return;
+    }
     if (hit?.hot) {
       notify(hotspotHooks, { id: hit.hot });
       return;
@@ -3156,9 +3778,7 @@
         e.preventDefault();
         manual();
         zoom(
-          Math.exp(
-            clamp(e.deltaY * (e.deltaMode === 1 ? 0.021 : e.deltaMode === 2 ? 0.51 : 0.00122), -0.67, 0.67)
-          )
+          Math.exp(clamp(e.deltaY * (e.deltaMode === 1 ? 0.021 : e.deltaMode === 2 ? 0.51 : 0.00122), -0.67, 0.67))
         );
       },
       { passive: false }
@@ -3253,8 +3873,7 @@
         };
       } else navActivate(s, p);
     });
-    for (const key of ['pointercancel', 'lostpointercapture'])
-      listen(c, key, (e) => n.down.delete(e.pointerId));
+    for (const key of ['pointercancel', 'lostpointercapture']) listen(c, key, (e) => n.down.delete(e.pointerId));
     listen(c, 'pointerleave', (e) => {
       n.cursor = null;
       n.hover = null;
@@ -3376,9 +3995,7 @@
       const lots = select(s, s.motion?.to ?? s.view, id);
       if (!lots.length) continue;
       const d = catalog.districts.get(id);
-      const name = String(
-        d?.label ?? d?.title ?? id.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_]/g, ' ')
-      );
+      const name = String(d?.label ?? d?.title ?? id.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_]/g, ' '));
       list.push({ id, lots, custom: !!d, name, region: region(lots) });
     }
     n.districts = list;
@@ -3551,8 +4168,7 @@
           'left',
           W - 40
         );
-        if (m.subtitle)
-          text(c, m.subtitle, x + 33, y + H * 0.72, m.tint, small ? 9 : 10, 550, 'left', W - 40);
+        if (m.subtitle) text(c, m.subtitle, x + 33, y + H * 0.72, m.tint, small ? 9 : 10, 550, 'left', W - 40);
         n.hit.push({ ...rect, hot: m.id });
         avoid.push(rect);
       }
@@ -3575,8 +4191,7 @@
       c.font = '750 ' + size + 'px system-ui, sans-serif';
       const W = Math.min(c.measureText(label).width + 11, 220, s.width * 0.47);
       const b = { x: p.x - W / 2, y: p.y - size * 0.6, w: W, h: size * 1.2 };
-      if (b.x < 6 || b.y < 8 || b.x + W > s.width - 6 || b.y + b.h > bottom || collision(avoid, b, 17))
-        continue;
+      if (b.x < 6 || b.y < 8 || b.x + W > s.width - 6 || b.y + b.h > bottom || collision(avoid, b, 17)) continue;
       c.save();
       c.globalAlpha = 0.6 * fade;
       c.shadowColor = '#030916';
@@ -3828,9 +4443,7 @@
     for (const l of s.lots)
       if (l.j === 5 || l.j === 6) {
         const v = s.view.lots[l.n];
-        bytes[4 * ((l.j - 5) * 16 + l.i)] = Math.round(
-          255 * clamp(v.occ * (v.base > 0 || v.alt > 0 ? 1 : 0))
-        );
+        bytes[4 * ((l.j - 5) * 16 + l.i)] = Math.round(255 * clamp(v.occ * (v.base > 0 || v.alt > 0 ? 1 : 0)));
       }
     s.ripples.shore.value.needsUpdate = true;
   }
@@ -3920,6 +4533,7 @@
       s.step = s.lesson.steps[0];
       s.view = snapshot(s, s.lesson, 0, {}).view;
       makeNav(s);
+      guideInit(s);
       resize(s);
       if (live) dispose(live);
       live = s;
@@ -3955,6 +4569,12 @@
 
   window.CityStage = Object.freeze({
     mount,
+    beat,
+    pause,
+    resume,
+    setSpeed,
+    callouts,
+    onBeat: (fn) => subscribe(beatHooks, fn),
     roam,
     flyTo,
     hotspots,
@@ -3997,6 +4617,7 @@
       if (live) dispose(live);
       live = null;
       listeners.clear();
+      beatHooks.clear();
       selectionHooks.clear();
       hotspotHooks.clear();
       markers = [];

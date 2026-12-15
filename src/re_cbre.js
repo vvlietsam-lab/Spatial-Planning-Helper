@@ -42,6 +42,6 @@
   {lv:5,q:"A municipality wants both more housing and liveable streets. Which policy fits CBRE's advice best?",o:["Plan logistics space in large housing developments and peripheral retail zones, steer last-mile hubs and support shared parcel lockers","Ban all deliveries","Turn all industrial land into housing","Leave logistics entirely to the market"],a:0,e:"'Managing e-commerce and providing space for a growing market'.",src:"p. 18"}];
  Q.forEach((q,i)=>c.questions.push(Object.assign({id:"cbre-"+(i+1),k:"re-cbre-"+(i+1),r:"cbre22"},q)));
  c.open.push({id:"o-cbre",r:"cbre22",lv:4,mins:8,q:"CBRE (2022) argues that logistics 'returns to city and consumers'. Explain why urban logistics locations became scarce and expensive, and what role municipalities play.",points:["E-commerce growth (19.8% → 30%+) and demanding consumers (next-day, flexible, sustainable)","Logistics must be close to consumers; rent reflects population reach; space is only 3–6% of cost","Industrial land is converted to housing: 'logistical scarcity'","Logistics yields fell far below peripheral retail: prices doubled","Municipalities: zoning (dark stores, GDV/PDV → city hubs), liveability, planning space for logistics"],src:"CBRE 2022, pp. 4–18"});
- if(c.city&&c.city.read)c.city.read.cbre22="q4-demand-up";
+ if(c.city&&c.city.read)c.city.read.cbre22="logistics-city-hub";
  c.banner="Every reading and all slides for lectures 1–6 are in, including the Q&amp;A on the exam (open questions, no calculator, be concise).";
 })();

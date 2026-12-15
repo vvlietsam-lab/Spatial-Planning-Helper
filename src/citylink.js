@@ -24,6 +24,7 @@
   [/valuer|valuation method|income approach|comparable|direct capitali|\bDCF\b|market value/i,"valuation"],
   [/four asset markets|asset markets|REIT|diversif|portfolio|Sharpe/i,"four-asset-markets"],
   [/flood|hurricane|climate (risk|shock)/i,"flood-shock"],
+  [/dark store|city hub|last.mile|logistic|parcel deliver/i,"logistics-city-hub"],
   [/transformation|convert(ed|ing)? (an )?office|office.{0,20}homes|conversion/i,"transformation"],
   [/hysteresis|after a crisis|asymmetric elasticity/i,"hysteresis"],
   [/grid congestion|nitrogen|noise contour|spray zone|obstacle/i,"housing-obstacles"],
@@ -68,12 +69,12 @@
  const reduced=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
  function play(scene,step,auto){stopAuto();
   if(scene==="tour"){const ids=SCN.map(s=>s.id).filter(x=>x!=="idle");let k=Math.floor(Math.random()*ids.length),st=0;
-   const go=()=>{const s=byId[ids[k]];CS.play(ids[k],{step:st});cur={scene:ids[k],step:st};st++;if(st>=s.steps.length){st=0;k=(k+1)%ids.length;}};go();if(!reduced())timer=setInterval(go,7000);return;}
+   const go=()=>{const s=byId[ids[k]];CS.play(ids[k],{step:st});cur={scene:ids[k],step:st};st++;if(st>=s.steps.length){st=0;k=(k+1)%ids.length;}};go();if(!reduced())timer=setInterval(go,20000);return;}
   if(!byId[scene])scene="idle";const n=byId[scene].steps.length;step=Math.min(step,n-1);
   CS.play(scene,{step});cur={scene,step};
-  if(auto&&!reduced()&&n>1)timer=setInterval(()=>{if(full)return;cur.step=(cur.step+1)%n;CS.play(cur.scene,{step:cur.step});},7000);
+  if(auto&&!reduced()&&n>1)timer=setInterval(()=>{if(full)return;cur.step=(cur.step+1)%n;CS.play(cur.scene,{step:cur.step});},20000);
   fsSync();}
- async function ensure(){if(mounted)return mounted;mounted=CS.mount(layer,{mode:full?"fullscreen":"background",caption:false,widget:!!full,blur:1.2}).then(ok=>{if(!ok){on=false;document.body.classList.remove("city-on");toast("The 3D city needs WebGL, which this browser doesn't offer.");}return ok;});return mounted;}
+ async function ensure(){if(mounted)return mounted;mounted=CS.mount(layer,{mode:full?"fullscreen":"background",caption:false,widget:!!full,blur:1.2,narration:false,autoAdvance:true}).then(ok=>{if(!ok){on=false;document.body.classList.remove("city-on");toast("The 3D city needs WebGL, which this browser doesn't offer.");}return ok;});return mounted;}
  function toast(t){const el=document.getElementById("toast");if(el){el.textContent=t;el.classList.add("on");setTimeout(()=>el.classList.remove("on"),2600);}}
  async function sync(force){const c=course();const has=!!(c&&c.city);ui.style.display=has?"":"none";
   document.body.classList.toggle("city-on",on&&has);
@@ -84,32 +85,36 @@
  function drawUI(){ui.innerHTML=`<button class="cbtn" id="cityToggle" aria-pressed="${on}" title="Show the 3D city behind the page">${on?"City on":"City off"}</button><button class="cbtn" id="cityFull" title="Open the city fullscreen">⛶ Fullscreen city</button>`;}
  /* fullscreen */
  function fsSync(){if(!full)return;const s=byId[cur.scene];if(!s)return;const st=s.steps[cur.step]||s.steps[0];
-  fsui.querySelector(".fsT").textContent=s.title;fsui.querySelector(".fsL").textContent=st.label;fsui.querySelector(".fsN").textContent=`Step ${cur.step+1} of ${s.steps.length}`;
+  fsui.querySelector(".fsT").textContent=s.title;fsui.querySelector(".fsN").textContent=`Step ${cur.step+1} of ${s.steps.length} · ${st.label}`;if(!bt.text)fsui.querySelector(".fsL").textContent=st.label;
   fsui.querySelector("select").value=cur.scene;
   fsui.querySelector(".fsDots").innerHTML=s.steps.map((x,i)=>`<button class="${i===cur.step?"on":""}" data-cs="${i}" aria-label="Step ${i+1}: ${x.label.replace(/"/g,"")}"></button>`).join("");}
- let roaming=false,hsOff=null,selOff=null;
+ let roaming=false,hsOff=null,selOff=null,bt={i:0,n:0,text:"",paused:false,speed:1},beatOff=null;
+ function beatSync(){if(!full)return;const L=fsui.querySelector(".fsL"),B=fsui.querySelector(".fsBeat");if(!L||!B)return;if(bt.text)L.textContent=bt.text;
+  B.innerHTML=bt.n?`<button class="cbtn sm" id="fsBPrev" aria-label="Previous beat">‹</button><span class="small mut">${bt.i+1} / ${bt.n}</span><button class="cbtn sm" id="fsBNext" aria-label="Next beat">›</button><button class="cbtn sm" id="fsPlay" aria-label="${bt.paused?"Play":"Pause"}">${bt.paused?"▶":"❚❚"}</button><button class="cbtn sm" id="fsSpeed" aria-label="Playback speed">${bt.speed}×</button>`:"";}
  const ATTR=t=>String(t==null?"":t).replace(/[&<>"]/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[m]));
  function card(html){const el=fsui.querySelector(".fsCard");if(!el)return;el.innerHTML=html?`<button class="cbtn sm" id="fsCardX" aria-label="Close">✕</button>${html}`:"";el.style.display=html?"":"none";}
  function wireMap(){const c=course();const H=(c&&c.city&&c.city.hotspots)||[];
-  try{CS.hotspots(H.map(h=>({id:h.id,at:h.at,title:h.title,subtitle:h.subtitle||"",icon:h.icon||"book",colour:"course"})));}catch(e){}
+  try{CS.hotspots([]);}catch(e){}
   if(hsOff)hsOff();if(selOff)selOff();
   hsOff=CS.onHotspot(({id})=>{const h=H.find(x=>x.id===id);if(!h)return;try{CS.flyTo(id,{duration:1.2});}catch(e){}
    card(`<div class="eyebrow">${ATTR(h.subtitle||"")}</div><div class="fsT">${ATTR(h.title)}</div>${h.text?`<p class="fsL">${ATTR(h.text)}</p>`:""}<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px">${h.go?`<button class="cbtn pri" data-fsgo="${ATTR(h.go[0])}" data-fssub="${ATTR(h.go[1]||"")}">Open on the site</button>`:""}${h.scene&&byId[h.scene]?`<button class="cbtn" data-fsplay="${ATTR(h.scene)}">▶ Play its scene</button>`:""}</div>`);});
   selOff=CS.onSelect(info=>{if(!info){card("");return;}const nm={office:"Office",apartment:"Apartments",house:"Terraced houses",housing:"Homes",shop:"Shop",new:"New-build",site:"Construction site",bank:"Central bank",council:"City hall"};
    card(`<div class="eyebrow">${ATTR(info.district||"")}</div><div class="fsT">${ATTR(nm[info.type]||info.type||"Building")}</div><p class="fsL">${info.occupied!=null?`Occupied: ${Math.round(info.occupied*100)}%`:""}${info.energyLabel?` · Energy label ${ATTR(info.energyLabel)}`:""}</p>${(info.tags||[]).length?`<p class="fsL">${info.tags.map(ATTR).join(" · ")}</p>`:""}`);});}
- async function setRoam(v){if(!full)return;const ok=await CS.roam(v,{minimap:true,districtLabels:true}).catch(()=>false);roaming=v&&ok!==false;document.body.classList.toggle("city-roam",roaming);
+ async function setRoam(v){if(!full)return;const ok=await CS.roam(v,{minimap:true,districtLabels:true}).catch(()=>false);roaming=v&&ok!==false;document.body.classList.toggle("city-roam",roaming);{const c=course();const H=(c&&c.city&&c.city.hotspots)||[];try{CS.hotspots(roaming?H.map(h=>({id:h.id,at:h.at,title:h.title,subtitle:h.subtitle||"",icon:h.icon||"book",colour:"course"})):[]);}catch(e){}}
   const b=fsui.querySelector("#fsRoam");if(b){b.setAttribute("aria-pressed",roaming);b.textContent=roaming?"← Back to the lesson":"🧭 Free roam";}if(!roaming){try{CS.select(null);}catch(e){}card("");}}
  async function openFull(scene,step){const prev=cur&&byId[cur.scene]&&cur.scene!=="idle"?{scene:cur.scene,step:cur.step}:null;full=true;roaming=false;stopAuto();document.body.classList.add("city-full");
   fsui.innerHTML=`<div class="fsTop"><button class="cbtn" id="fsClose">✕ Close</button><select aria-label="Choose a scene">${SCN.map(s=>`<option value="${s.id}">${s.title}</option>`).join("")}</select><button class="cbtn" id="fsRoam" aria-pressed="false" title="Explore the city yourself: drag, scroll, WASD, F to walk">🧭 Free roam</button></div>
    <div class="fsCard" style="display:none"></div>
-   <div class="fsBot"><div><div class="fsN eyebrow"></div><div class="fsT"></div><div class="fsL"></div></div><div class="fsNav"><button class="cbtn" id="fsPrev" aria-label="Previous step">←</button><div class="fsDots"></div><button class="cbtn pri" id="fsNext" aria-label="Next step">→</button></div></div>`;
-  if(!(await ensure())){closeFull();return;}CS.setMode("fullscreen",{caption:false,widget:true,blur:false});wireMap();
+   <div class="fsBot"><div style="flex:1;min-width:240px"><div class="fsN eyebrow"></div><div class="fsT"></div><div class="fsL" aria-live="polite"></div><div class="fsBeat row" style="gap:6px;margin-top:8px;align-items:center"></div></div><div class="fsNav"><button class="cbtn" id="fsPrev" aria-label="Previous step">←</button><div class="fsDots"></div><button class="cbtn pri" id="fsNext" aria-label="Next step">→</button></div></div>`;
+  if(!(await ensure())){closeFull();return;}CS.setMode("fullscreen",{caption:false,widget:true,blur:false,narration:false,autoAdvance:true});wireMap();
+  bt={i:0,n:0,text:"",paused:false,speed:1};if(beatOff)beatOff();try{beatOff=CS.onBeat(x=>{if(!full)return;bt.i=x.beatIndex;bt.n=x.beatCount;bt.text=x.text||"";if(byId[x.sceneId]){const si=byId[x.sceneId].steps.findIndex(y=>y.id===x.stepId);if(si>=0&&(si!==cur.step||x.sceneId!==cur.scene)){cur={scene:x.sceneId,step:si};}}fsSync();beatSync();});}catch(e){beatOff=null;}
   let x=scene?{scene,step:step||0}:(prev||context()||{scene:"market-clearing",step:0});if(x.scene==="tour"){x={scene:"market-clearing",step:0};}
   play(x.scene,x.step,false);fsSync();try{fsui.querySelector("#fsNext").focus();}catch(e){}}
  function closeFull(){full=false;roaming=false;document.body.classList.remove("city-full","city-roam");fsui.innerHTML="";
   try{CS.hotspots([]);}catch(e){}if(hsOff){hsOff();hsOff=null;}if(selOff){selOff();selOff=null;}
-  if(mounted){if(on){CS.setMode("background",{widget:false,blur:1.2});ctxKey="";sync(true);}else{CS.destroy();mounted=null;}}}
- function step(d){const s=byId[cur.scene];if(!s)return;const n=Math.max(0,Math.min(s.steps.length-1,cur.step+d));if(n===cur.step)return;cur.step=n;CS.play(cur.scene,{step:n});fsSync();}
+  if(beatOff){beatOff();beatOff=null;}bt.text="";
+  if(mounted){if(on){try{CS.resume();CS.setSpeed(1);}catch(e){}CS.setMode("background",{widget:false,blur:1.2,narration:false,autoAdvance:true});ctxKey="";sync(true);}else{CS.destroy();mounted=null;}}}
+ function step(d){const s=byId[cur.scene];if(!s)return;const n=Math.max(0,Math.min(s.steps.length-1,cur.step+d));if(n===cur.step)return;cur.step=n;bt.text="";CS.play(cur.scene,{step:n});fsSync();}
  /* buttons on worked exercises and shock cards */
  function btns(){const c=course();if(!c||!c.city)return;const app=document.getElementById("app");if(!app)return;
   app.querySelectorAll(".card h4, .card h3").forEach(h=>{if(h.dataset.cityb)return;const card=h.closest(".card");if(!card)return;
@@ -120,6 +125,10 @@
   if(t.id==="cityFull"){openFull();return;}
   if(t.id==="fsClose"){closeFull();return;}
   if(t.id==="fsRoam"){setRoam(!roaming);return;}
+  if(t.id==="fsBPrev"){try{CS.beat(Math.max(0,bt.i-1));}catch(e){}return;}
+  if(t.id==="fsBNext"){try{if(bt.i+1<bt.n)CS.beat(bt.i+1);else step(1);}catch(e){}return;}
+  if(t.id==="fsPlay"){try{if(bt.paused)CS.resume();else CS.pause();bt.paused=!bt.paused;}catch(e){}beatSync();return;}
+  if(t.id==="fsSpeed"){const v=[0.5,1,1.5];bt.speed=v[(v.indexOf(bt.speed)+1)%3];try{CS.setSpeed(bt.speed);}catch(e){}beatSync();return;}
   if(t.id==="fsCardX"){card("");try{CS.select(null);}catch(e){}return;}
   if(t.dataset.fsgo){const v=t.dataset.fsgo,sb=t.dataset.fssub||null;closeFull();go(v,sb);return;}
   if(t.dataset.fsplay){card("");setRoam(false).then(()=>{cur={scene:t.dataset.fsplay,step:0};CS.play(cur.scene,{step:0});fsSync();});return;}
@@ -127,7 +136,7 @@
   if(t.dataset.cs!=null&&full){cur.step=+t.dataset.cs;CS.play(cur.scene,{step:cur.step});fsSync();return;}
   if(t.dataset.cityplay){openFull(t.dataset.cityplay,0);return;}});
  document.addEventListener("change",e=>{if(e.target.closest&&e.target.closest("#cityFS select")){cur={scene:e.target.value,step:0};CS.play(cur.scene,{step:0});fsSync();}});
- document.addEventListener("keydown",e=>{if(!full)return;if(e.key==="Escape"){if(roaming)setRoam(false);else closeFull();}else if(roaming){return;}else if(e.key==="ArrowRight"){step(1);}else if(e.key==="ArrowLeft"){step(-1);}});
+ document.addEventListener("keydown",e=>{if(!full)return;if(e.key==="Escape"){if(roaming)setRoam(false);else closeFull();}else if(roaming){return;}else if(e.key==="ArrowRight"){if(bt.n&&bt.i+1<bt.n){try{CS.beat(bt.i+1);}catch(x){}}else step(1);}else if(e.key==="ArrowLeft"){if(bt.n&&bt.i>0){try{CS.beat(bt.i-1);}catch(x){}}else step(-1);}else if(e.key===" "&&!/INPUT|SELECT|TEXTAREA|BUTTON/.test((document.activeElement||{}).tagName||"")){e.preventDefault();try{if(bt.paused)CS.resume();else CS.pause();bt.paused=!bt.paused;beatSync();}catch(x){}}});
  try{CS.onStep(x=>{if(!full||!byId[x.sceneId])return;const i=byId[x.sceneId].steps.findIndex(y=>y.id===x.stepId);if(i>=0&&(x.sceneId!==cur.scene||i!==cur.step)){cur={scene:x.sceneId,step:i};fsSync();}});}catch(e){}
  /* hook into the site's render */
  if(typeof render==="function"){const r0=render;render=function(){const out=r0.apply(this,arguments);try{sync(false);}catch(e){}return out;};}

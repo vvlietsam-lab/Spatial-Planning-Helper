@@ -17,7 +17,7 @@ B.forEach(q=>{pos[q.a]=(pos[q.a]||0)+1;const L=q.o.map(len),mx=Math.max(...L),mn
  if(f.length)flags.push([q.k,f.join("; ")]);});
 // strategy simulation: 1000 runs of 12-question quizzes with shuffled options
 function shuffleQ(q){const idx=[0,1,2,3].slice(0,q.o.length).sort(()=>Math.random()-.5);return {o:idx.map(i=>q.o[i]),a:idx.indexOf(q.a),q:q.q};}
-const strat={random:q=>Math.floor(Math.random()*q.o.length),longest:q=>{const L=q.o.map(len);return L.indexOf(Math.max(...L))},
+const strat={random:q=>Math.floor(Math.random()*q.o.length),shortest:q=>{const L=q.o.map(len);return L.indexOf(Math.min(...L))},longest:q=>{const L=q.o.map(len);return L.indexOf(Math.max(...L))},
  stemOverlap:q=>{const s=sig(q.q);const v=q.o.map(o=>jac(sig(o),s));return v.indexOf(Math.max(...v))},
  mostSpecific:q=>{const v=q.o.map(o=>(o.match(/[0-9%€(),;:]/g)||[]).length+words(o).length/4);return v.indexOf(Math.max(...v))},
  noAbsolutes:q=>{const ok=q.o.map((o,i)=>absol.test(o)?-1:len(o));return ok.indexOf(Math.max(...ok))}};
