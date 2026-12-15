@@ -33,11 +33,12 @@ function generated(c){const out=[];const cs=concepts(c);
     out.push({k:c.id+"-gd-"+hash(x.t),gen:true,r:x.r,lv:1,q:"Which term matches this definition? “"+x.d+"”",o:[x.t,...pick(others,3).map(y=>y.t)],a:0,e:x.t+": "+x.d,src:x.p});});
   (c.gens||[]).forEach(g=>{for(let i=0;i<(g.n||6);i++){const q=g.make(i);if(q)out.push(Object.assign({gen:true,k:c.id+"-g"+g.id+"-"+i},q));}});
   return out;}
-function bank(c,o){o=o||{};let a=c.questions.concat(o.noGen?[]:generated(c));
+function bank(c,o){o=o||{};let a=c.questions.concat(o.noGen||c.noGen?[]:generated(c));
   if(o.lec)a=a.filter(q=>(c.readings[q.r]||{}).lec==o.lec||q.lec==o.lec);
   if(o.r)a=a.filter(q=>q.r===o.r);if(o.lv)a=a.filter(q=>q.lv==o.lv);
   if(o.exam)a=a.filter(q=>{const r=c.readings[q.r];return !r||r.exam!==false;});
   return a;}
+const dperm=q=>{let h=0;const t=String(q.q||q.say||"")+q.o.join("|");for(let i=0;i<t.length;i++)h=(h*31+t.charCodeAt(i))>>>0;const idx=q.o.map((_,i)=>i);for(let i=idx.length-1;i>0;i--){h=(h*1103515245+12345)>>>0;const j=h%(i+1);[idx[i],idx[j]]=[idx[j],idx[i]];}return {o:idx.map(i=>q.o[i]),a:idx.indexOf(q.a)};};
 const perm=q=>{const idx=shuffle(q.o.map((_,i)=>i));return Object.assign({},q,{o:idx.map(i=>q.o[i]),a:idx.indexOf(q.a)});};
 
 /* ---------- small SVG library (diagrams for readings and teacher mode) ---------- */
@@ -89,6 +90,9 @@ function chrome(c,view){const nav=[["Course",[[c.id,"Overview","home"],[c.id+"-l
 /* ---------- views ---------- */
 const lecOf=(c,n)=>c.lectures.find(l=>l.n==n);
 const rdStatus=r=>r.status==="full"?`<span class="chip ok">${ic('book','ico')} Full text</span>`:`<span class="chip missing">Not uploaded yet</span>`;
+function score(c,f){const s=st(c.id);const b=bank(c,Object.assign({noGen:true},f||{}));let n=0,cr=0,tried=0,now=0;b.forEach(q=>{const r=s.q[q.k];if(r){tried++;n+=r.n;cr+=r.c;if(r.last)now++;}});return {total:b.length,tried,now,acc:n?cr/n:null,cov:b.length?tried/b.length:0,mast:b.length?now/b.length:0};}
+function scoreBar(x,label){const pc=v=>v==null?"–":Math.round(v*100)+"%";const col=x.acc==null?"var(--line2)":x.acc>=.75?"var(--good)":x.acc>=.55?"var(--warn)":"var(--accent)";
+ return `<div class="scorebar"><div class="row between"><b>${label}</b><span><b style="color:${col}">${pc(x.acc)}</b> <span class="mut small">right of answered</span></span></div><div class="sbtrack"><i style="width:${Math.round(x.mast*100)}%;background:${col}"></i></div><div class="small mut">${x.now} of ${x.total} currently right (${pc(x.mast)}) · ${x.tried} tried</div></div>`;}
 function mastery(c){const s=st(c.id);const b=bank(c,{noGen:true});const ok=b.filter(q=>(s.q[q.k]||{}).last).length;return {ok,n:b.length,p:b.length?ok/b.length:0};}
 
 function vOverview(c){const s=st(c.id),m=mastery(c),now=day0();const next=c.lectures.find(l=>new Date(l.d+"T23:59")>=now);
@@ -96,6 +100,7 @@ function vOverview(c){const s=st(c.id),m=mastery(c),now=day0();const next=c.lect
   return `<div class="fade"><p class="eyebrow">${esc(c.code)} · ${esc(c.kind||"")}</p><h1 class="hero">${c.heroHtml||esc(c.title)}</h1><p class="lede">${esc(c.lede||"")}</p>
   ${c.banner?`<div class="note ok" style="margin:14px 0">${c.banner}</div>`:""}
   <div class="row" style="margin:14px 0">${(c.cta||[]).map(([k,l,i],j)=>`<button class="btn ${j?"":"primary"}" data-go="${k}">${ic(i)} ${l}</button>`).join("")}</div>
+  ${bank(c,{noGen:true}).length?`<div class="card" style="margin:0 0 14px">${scoreBar(score(c),"Your quiz score")}<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">${c.lectures.filter(l=>bank(c,{lec:l.n,noGen:true}).length).map(l=>{const x=score(c,{lec:l.n});return `<button class="chip" data-go="${c.id}-quiz">L${l.n}: ${x.acc==null?"–":Math.round(x.acc*100)+"%"}</button>`}).join("")}</div></div>`:""}
   <div class="grid g3 ccards">${(c.cards||[]).map(x=>`<div class="card"><div class="eyebrow">${esc(x[0])}</div><div class="stat">${x[1]}</div><p class="small mut" style="margin-top:6px">${x[2]}</p></div>`).join("")}
    <div class="card"><div class="eyebrow">Next session</div>${next?`<div style="font:400 1.3rem/1.2 var(--serif);margin-top:6px">${esc(next.title)}</div><p class="small mut" style="margin-top:6px">${next.n?"L"+next.n+" · ":""}${fmt(next.d+"T12:00")}${next.who?" · "+esc(next.who):""}</p>`:"<p>All sessions done.</p>"}</div>
    <div class="card"><div class="eyebrow">Your progress</div><div class="stat">${Math.round(m.p*100)}<span class="mut" style="font-size:1rem">%</span></div><p class="small mut" style="margin-top:6px">${m.ok} of ${m.n} checked questions answered right at least once · readings on file: ${have}/${tot}</p></div></div>
@@ -203,6 +208,7 @@ function vQuiz(c,sub){const s=st(c.id);
   return `<div class="fade"><p class="eyebrow">${hand.length} checked questions · ${all.length-hand.length} generated variants</p><h2 class="serif">Quiz</h2>
   <p class="lede">Questions follow the exam's five levels: knowledge, comprehension, application, analysis and evaluation. Checked questions come from the readings with page numbers; generated variants (definitions and calculations) are marked. Use “Report this question” when something looks off.</p>
   <div class="row" style="margin:14px 0;gap:6px"><button class="btn primary" data-ctquiz="all">${ic('quiz')} Mixed round (12)</button><button class="btn" data-ctquiz="weak">Mistakes first</button>${c.exam&&c.exam.mc?`<button class="btn" data-go="${c.id}-exam">${ic('clock')} Exam simulation</button>`:""}</div>
+  <h3>Your score</h3><div class="card">${scoreBar(score(c),"All lectures")}${c.lectures.filter(l=>bank(c,{lec:l.n,noGen:true}).length&&(!c.exam||!c.exam.lecs||c.exam.lecs.includes(l.n))).map(l=>scoreBar(score(c,{lec:l.n}),"L"+l.n+" · "+esc(l.title))).join("")}<div class="row" style="gap:6px;margin-top:8px">${[1,2,3,4,5].map(v=>{const x=score(c,{lv:v});return `<span class="chip lv${v}">${LV[v]}: ${x.acc==null?"–":Math.round(x.acc*100)+"%"}</span>`}).join("")}</div></div>
   <h3>By level</h3><div class="row" style="gap:6px">${[1,2,3,4,5].map(v=>`<button class="btn sm lvb lv${v}" data-ctquiz="lv|${v}" ${bank(c,{lv:v}).length?"":"disabled"}>${LV[v]} (${bank(c,{lv:v}).length})</button>`).join("")}</div>
   <h3>By lecture</h3><div class="list">${c.lectures.filter(l=>bank(c,{lec:l.n}).length).map(l=>`<div class="item lc" style="--wk:${PAL[(l.n-1)%PAL.length]}" data-ctquiz="lec|${l.n}"><div class="lnum">L${l.n}</div><div><div class="t">${esc(l.title)}</div><div class="s">${bank(c,{lec:l.n,noGen:true}).length} checked · ${bank(c,{lec:l.n}).length-bank(c,{lec:l.n,noGen:true}).length} variants</div></div><span class="mut">→</span></div>`).join("")}</div>
   <p class="small mut" style="margin-top:12px">${tried} of ${all.length} questions tried.${Object.keys(s.rep).length?` ${Object.keys(s.rep).length} reported: <button class="btn sm" data-ctcopyrep="1">Copy report list</button>`:""}</p></div>`;}
@@ -246,7 +252,7 @@ function vTeach(c,sub){const T=c.teach||{};const keys=Object.keys(T);
   let body="";
   if(sc.type==="point")body=`<h3 style="margin-top:0">${esc(sc.title)}</h3>${sc.text.map(p=>`<p style="max-width:66ch">${p}</p>`).join("")}${sc.svg?`<div class="wbwrap wbanim">${SV[sc.svg]()}</div>`:""}${sc.src?`<p class="small mut">Source: ${esc(sc.src)}</p>`:""}`;
   else{const who=sc.type==="classmate";body=`${who?`<div class="row" style="gap:10px;align-items:flex-start"><div class="lnum" style="background:var(--info-soft)">${esc(sc.who||"S")}</div><div class="flat" style="flex:1"><div class="eyebrow">Classmate ${esc(sc.name||"")}</div><p style="margin:6px 0 0">“${esc(sc.say)}”</p></div></div><p style="margin:14px 0 6px;font-weight:500">${esc(sc.ask||"Is that right?")}</p>`:`<h3 style="margin-top:0">Quick check</h3><p class="qq">${esc(sc.q)}</p>`}
-    ${sc.o.map((o,j)=>`<button class="opt ${a!=null?(j===sc.a?"right":j===a?"wrong":""):""}" data-ctta="${sub}|${i}|${j}" ${a!=null?"disabled":""}><span class="k">${"ABCD"[j]}</span><span>${esc(o)}</span></button>`).join("")}
+    ${(()=>{const P=dperm(sc);return P.o.map((o,j)=>`<button class="opt ${a!=null?(j===P.a?"right":j===a?"wrong":""):""}" data-ctta="${sub}|${i}|${j}" ${a!=null?"disabled":""}><span class="k">${"ABCD"[j]}</span><span>${esc(o)}</span></button>`).join("");})()}
     ${a!=null?`<div class="expl"><b>${who?"Teacher":"Explanation"}.</b> ${esc(sc.e)}${sc.src?` <span class="mut">(${esc(sc.src)})</span>`:""}</div>`:""}`;}
   const can=sc.type==="point"||a!=null;
   return `<div class="fade"><div class="row between"><button class="back" data-go="${c.id}-teach">${ic('left')} Teacher mode</button><span class="small mut">Scene ${i+1} / ${t.scenes.length}</span></div><h2 class="serif" style="margin-top:6px">${esc(t.title)}</h2>${prog}
