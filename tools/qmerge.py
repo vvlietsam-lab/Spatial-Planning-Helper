@@ -2,7 +2,7 @@
 import json,glob,random,sys,re
 QA=sys.argv[1];valid=set(json.load(open(QA+'/valid_ids.json')))
 qs=[];seen=set();errs=[]
-for f in sorted(glob.glob(QA+'/out/*.json')):
+for f in sorted(glob.glob(QA+'/'+(sys.argv[2] if len(sys.argv)>2 else 'out')+'/*.json')):
     for q in json.load(open(f))['bank']:
         k=q.get('k') or ''
         if k in seen: errs.append(('dup k',k)); k=k+'-b'; q['k']=k
