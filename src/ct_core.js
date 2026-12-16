@@ -75,7 +75,7 @@ const SV={
 
 /* ---------- chrome (sidebar, tabbar) ---------- */
 function chrome(c,view){const nav=[["Course",[[c.id,"Overview","home"],[c.id+"-lectures","Lectures","book"],[c.id+"-lit","Literature","book"]].concat(c.sheets?[[c.id+"-sheets","Cheat sheets","book"]]:[])],
-   ["Practice",c.practice||[[c.id+"-quiz","Quiz","quiz"],[c.id+"-open","Open questions","pen"],[c.id+"-cards","Flashcards","cards"],[c.id+"-exam","Exam simulation","clock"]]],
+   ["Practice",c.practice||[[c.id+"-quiz","Quiz","quiz"],[c.id+"-games","Games","spark"],[c.id+"-open","Open questions","pen"],[c.id+"-cards","Flashcards","cards"],[c.id+"-exam","Exam simulation","clock"]]],
    ["Extras",[[c.id+"-teach","Teacher mode","spark"],[c.id+"-missing","Readings to add","src"]].concat(c.extras||[])]];
   const ex=c.exam?`<div class="sidefoot"><div class="lbl">${esc(c.exam.label)} · ${fmt(c.exam.date,{day:"numeric",month:"short"})}</div><div class="row between" style="margin-top:6px"><div><span class="big">${Math.max(0,dleft(c.exam.date))}</span> <span class="mut small">days</span></div></div></div>`:"";
   $("#side").innerHTML=`<button class="brand homebtn" data-go="home"><div class="logo" style="background:${c.color}">${esc(c.short)}</div><div><b>${esc(c.title)}</b><small>${esc(c.code)} · ← all courses</small></div></button>
@@ -266,7 +266,7 @@ function vMissing(c){const rs=Object.values(c.readings);const miss=rs.filter(r=>
 function vMenu(c){return `<div class="fade"><h2 class="serif">More</h2><div class="list" style="margin-top:14px"><div class="item" data-go="home">${ic('grid')}<div class="t">All courses</div><span class="mut">→</span></div>${(c._nav||[]).flatMap(g=>g[1]).map(([k,l,i])=>`<div class="item" data-go="${k}">${ic(i)}<div class="t">${l}</div><span class="mut">→</span></div>`).join("")}</div></div>`;}
 
 function render(view,sub){const id=courseOf(view);const c=C[id];cur=id;chrome(c,view);const part=view.slice(id.length+1);
-  const V={"":vOverview,lectures:vLectures,reading:x=>vReading(x,sub),lecture:x=>vLecture(x,sub),quiz:x=>vQuiz(x,sub),open:x=>vOpen(x,sub),cards:vCards,exam:x=>vExam(x,sub),teach:x=>vTeach(x,sub),missing:vMissing,menu:vMenu,lit:vLit,sheets:x=>vSheetsCT(x,sub)};
+  const V={"":vOverview,lectures:vLectures,reading:x=>vReading(x,sub),lecture:x=>vLecture(x,sub),quiz:x=>vQuiz(x,sub),open:x=>vOpen(x,sub),cards:vCards,exam:x=>vExam(x,sub),teach:x=>vTeach(x,sub),missing:vMissing,menu:vMenu,lit:vLit,sheets:x=>vSheetsCT(x,sub),games:x=>(typeof vGamesCT==="function"?vGamesCT(x,sub):"")};
   Object.assign(V,c.views||{});let html;try{html=(V[part]||vOverview)(c,sub);}catch(e){console.error(e);html=`<div class="note bad">Something went wrong on this page (${esc(e.message)}). The rest of the site still works.</div>`;}
   $("#app").innerHTML=html;}
 
@@ -301,7 +301,7 @@ document.addEventListener("input",e=>{const t=e.target;if(!cur)return;const s=st
  if(t.dataset.ctnote){s.notes[t.dataset.ctnote]=t.value;clearTimeout(t._t);t._t=setTimeout(save,500);}
  if(t.dataset.ctxt&&X)X.txt[t.dataset.ctxt]=t.value;});
 
-return {add,extend,get,C,render,isCourseView,courseOf,bank,generated,concepts,st,dleft,fmt,LV,SV,mastery,list:()=>Object.values(C)};
+return {add,extend,get,C,render,isCourseView,courseOf,bank,generated,concepts,st,perm,save,dleft,fmt,LV,SV,mastery,list:()=>Object.values(C)};
 })();
 
 /* ---------- routing: hook the template courses into the existing router ---------- */
