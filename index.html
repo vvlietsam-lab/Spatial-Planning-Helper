@@ -796,7 +796,9 @@ body.city-full #cityLayer{left:0;z-index:80;pointer-events:auto;background:var(-
 body.city-full{overflow:hidden}
 #cityUI{position:fixed;right:156px;bottom:16px;z-index:40;display:flex;gap:8px}
 @media (max-width:1380px){#cityUI{right:16px}}
-@media (max-width:860px){#cityLayer{left:0}#cityUI{bottom:calc(72px + env(safe-area-inset-bottom,0px));right:12px}#cityUI #cityToggle{display:none}}
+@media (max-width:860px){#cityLayer{left:0}#cityUI #cityToggle{display:none}}
+/* phone: in the page flow under the content, so it never covers Next / answer buttons */
+@media (max-width:899px){#cityUI{position:relative;right:auto;bottom:auto;z-index:1;justify-content:center;padding:0 16px calc(84px + env(safe-area-inset-bottom,0px))}}
 .cbtn{font:inherit;font-size:.82rem;font-weight:600;color:var(--ink);background:color-mix(in srgb,var(--panel) 88%,transparent);border:1px solid var(--line2);border-radius:999px;padding:7px 13px;cursor:pointer;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);box-shadow:var(--shadow)}
 .cbtn:hover{border-color:var(--course)}.cbtn[aria-pressed="true"]{border-color:var(--course);color:var(--course)}
 .cbtn.pri{background:var(--course);color:var(--bg);border-color:var(--course)}
